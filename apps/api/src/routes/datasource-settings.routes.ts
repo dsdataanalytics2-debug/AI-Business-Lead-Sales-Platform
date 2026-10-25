@@ -73,3 +73,19 @@ datasourceSettingsRouter.post(
   requirePermission(Permissions.USERS_MANAGE),
   datasourceSettingsController.toggleProviderEnabled
 );
+
+// POST /api/v1/settings/data-sources/:provider/disconnect -> Disconnect provider & clear credentials
+datasourceSettingsRouter.post(
+  '/:provider/disconnect',
+  requireAuth,
+  requirePermission(Permissions.USERS_MANAGE),
+  datasourceSettingsController.disconnectProvider
+);
+
+// POST /api/v1/settings/data-sources/:provider/sync-leads -> Manually sync inbound leads from connected provider
+datasourceSettingsRouter.post(
+  '/:provider/sync-leads',
+  requireAuth,
+  requirePermission(Permissions.USERS_MANAGE),
+  datasourceSettingsController.syncInboundLeads
+);

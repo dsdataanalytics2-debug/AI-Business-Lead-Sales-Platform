@@ -65,6 +65,7 @@ export default function SalesMissionDetailPage() {
   // Filter & Search
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
 
   // Action states
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -356,7 +357,14 @@ export default function SalesMissionDetailPage() {
       (statusFilter === 'POTENTIAL' && b.status === MissionBuyerStatus.POTENTIAL) ||
       (statusFilter === 'DISQUALIFIED' && b.status === MissionBuyerStatus.DISQUALIFIED);
 
-    return matchesSearch && matchesStatus;
+    const matchesSource =
+      sourceFilter === 'ALL' ||
+      (sourceFilter === 'DISCOVERY' && !['facebook-lead-ads', 'tiktok-lead-gen'].includes(b.provider)) ||
+      (sourceFilter === 'FACEBOOK' && b.provider.startsWith('facebook')) ||
+      (sourceFilter === 'TIKTOK' && b.provider.startsWith('tiktok')) ||
+      (sourceFilter === 'INBOUND' && ['facebook-lead-ads', 'tiktok-lead-gen'].includes(b.provider));
+
+    return matchesSearch && matchesStatus && matchesSource;
   });
 
   return (
@@ -761,6 +769,18 @@ export default function SalesMissionDetailPage() {
                     <option value="SAVED_TO_CRM">Saved to CRM</option>
                     <option value="DISQUALIFIED">Disqualified</option>
                   </select>
+
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className="px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-slate-300 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="ALL">All Sources</option>
+                    <option value="DISCOVERY">Discovery Results</option>
+                    <option value="INBOUND">All Inbound Leads</option>
+                    <option value="FACEBOOK">Facebook Leads</option>
+                    <option value="TIKTOK">TikTok Leads</option>
+                  </select>
                 </div>
               </div>
 
@@ -881,6 +901,25 @@ export default function SalesMissionDetailPage() {
                                   <ChevronDown className="w-3 h-3 ml-0.5" />
                                 )}
                               </button>
+                            )}
+
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono border ${
+                                buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen'
+                                  ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30'
+                                  : 'bg-slate-900 text-slate-400 border-slate-800'
+                              }`}
+                            >
+                              <span>Src: {buyer.provider}</span>
+                              {(buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen') && (
+                                <span className="font-semibold text-cyan-400">· INBOUND</span>
+                              )}
+                            </span>
+
+                            {(buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen') && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                                Review: Inbound (Uncontacted)
+                              </span>
                             )}
                           </div>
 

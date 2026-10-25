@@ -43,6 +43,7 @@ import {
   getCredentialLastFour
 } from '../lib/crypto.js';
 import { BadRequestError, NotFoundError } from '../lib/errors.js';
+import { salesMissionService } from './sales-mission.service.js';
 
 export class DatasourceSettingsService {
   private readonly googlePlacesProvider: GooglePlacesProvider;
@@ -90,6 +91,14 @@ export class DatasourceSettingsService {
       return 'ACTIVE';
     };
 
+    const getMeta = (config?: any) => {
+      const policy = (config?.refreshPolicy && typeof config.refreshPolicy === 'object') ? config.refreshPolicy : {};
+      return {
+        lastSyncAt: policy.lastSyncAt ? String(policy.lastSyncAt) : null,
+        lastError: policy.lastError ? String(policy.lastError) : null
+      };
+    };
+
     const isProduction = process.env.NODE_ENV === 'production';
 
     const cards: DataSourceCardDTO[] = [
@@ -112,7 +121,11 @@ export class DatasourceSettingsService {
         requiresCredential: false,
         credentialMasked: null,
         credentialLastFour: null,
+        requiredPermissions: [],
         lastTestedAt: null,
+        lastSyncAt: null,
+        lastError: null,
+        connectStatus: isProduction ? 'DISABLED' : 'CONNECTED',
         updatedAt: null
       },
       {
@@ -132,7 +145,11 @@ export class DatasourceSettingsService {
         requiresCredential: false,
         credentialMasked: null,
         credentialLastFour: null,
+        requiredPermissions: [],
         lastTestedAt: null,
+        lastSyncAt: null,
+        lastError: null,
+        connectStatus: 'CONNECTED',
         updatedAt: null
       },
       {
@@ -152,7 +169,11 @@ export class DatasourceSettingsService {
         requiresCredential: false,
         credentialMasked: null,
         credentialLastFour: null,
+        requiredPermissions: [],
         lastTestedAt: osmConfig?.lastTestedAt ? osmConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: null,
+        lastError: null,
+        connectStatus: 'CONNECTED',
         updatedAt: osmConfig?.updatedAt ? osmConfig.updatedAt.toISOString() : null
       },
       {
@@ -172,7 +193,11 @@ export class DatasourceSettingsService {
         requiresCredential: false,
         credentialMasked: null,
         credentialLastFour: null,
+        requiredPermissions: [],
         lastTestedAt: null,
+        lastSyncAt: null,
+        lastError: null,
+        connectStatus: 'CONNECTED',
         updatedAt: null
       },
       {
@@ -192,7 +217,11 @@ export class DatasourceSettingsService {
         requiresCredential: false,
         credentialMasked: null,
         credentialLastFour: null,
+        requiredPermissions: [],
         lastTestedAt: null,
+        lastSyncAt: null,
+        lastError: null,
+        connectStatus: 'CONNECTED',
         updatedAt: null
       },
       {
@@ -212,7 +241,11 @@ export class DatasourceSettingsService {
         requiresCredential: true,
         credentialMasked: googleConfig?.credentialMasked || null,
         credentialLastFour: googleConfig?.credentialLastFour || null,
+        requiredPermissions: ['places.places:searchText', 'places.places:searchNearby'],
         lastTestedAt: googleConfig?.lastTestedAt ? googleConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: getMeta(googleConfig).lastSyncAt,
+        lastError: getMeta(googleConfig).lastError,
+        connectStatus: isGoogleConfigured ? (googleConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
         updatedAt: googleConfig?.updatedAt ? googleConfig.updatedAt.toISOString() : null
       },
       {
@@ -232,7 +265,11 @@ export class DatasourceSettingsService {
         requiresCredential: true,
         credentialMasked: fbBusinessConfig?.credentialMasked || null,
         credentialLastFour: fbBusinessConfig?.credentialLastFour || null,
+        requiredPermissions: ['pages_show_list', 'pages_read_engagement', 'business_management'],
         lastTestedAt: fbBusinessConfig?.lastTestedAt ? fbBusinessConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: getMeta(fbBusinessConfig).lastSyncAt,
+        lastError: getMeta(fbBusinessConfig).lastError,
+        connectStatus: Boolean(fbBusinessConfig?.encryptedCredential) ? (fbBusinessConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
         updatedAt: fbBusinessConfig?.updatedAt ? fbBusinessConfig.updatedAt.toISOString() : null
       },
       {
@@ -252,7 +289,11 @@ export class DatasourceSettingsService {
         requiresCredential: true,
         credentialMasked: fbLeadAdsConfig?.credentialMasked || null,
         credentialLastFour: fbLeadAdsConfig?.credentialLastFour || null,
+        requiredPermissions: ['leads_retrieval', 'pages_manage_ads', 'pages_read_engagement'],
         lastTestedAt: fbLeadAdsConfig?.lastTestedAt ? fbLeadAdsConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: getMeta(fbLeadAdsConfig).lastSyncAt,
+        lastError: getMeta(fbLeadAdsConfig).lastError,
+        connectStatus: Boolean(fbLeadAdsConfig?.encryptedCredential) ? (fbLeadAdsConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
         updatedAt: fbLeadAdsConfig?.updatedAt ? fbLeadAdsConfig.updatedAt.toISOString() : null
       },
       {
@@ -272,7 +313,11 @@ export class DatasourceSettingsService {
         requiresCredential: true,
         credentialMasked: ttBusinessConfig?.credentialMasked || null,
         credentialLastFour: ttBusinessConfig?.credentialLastFour || null,
+        requiredPermissions: ['user.info.basic', 'business.account.info'],
         lastTestedAt: ttBusinessConfig?.lastTestedAt ? ttBusinessConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: getMeta(ttBusinessConfig).lastSyncAt,
+        lastError: getMeta(ttBusinessConfig).lastError,
+        connectStatus: Boolean(ttBusinessConfig?.encryptedCredential) ? (ttBusinessConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
         updatedAt: ttBusinessConfig?.updatedAt ? ttBusinessConfig.updatedAt.toISOString() : null
       },
       {
@@ -292,7 +337,11 @@ export class DatasourceSettingsService {
         requiresCredential: true,
         credentialMasked: ttLeadGenConfig?.credentialMasked || null,
         credentialLastFour: ttLeadGenConfig?.credentialLastFour || null,
+        requiredPermissions: ['lead.management', 'advertiser.info'],
         lastTestedAt: ttLeadGenConfig?.lastTestedAt ? ttLeadGenConfig.lastTestedAt.toISOString() : null,
+        lastSyncAt: getMeta(ttLeadGenConfig).lastSyncAt,
+        lastError: getMeta(ttLeadGenConfig).lastError,
+        connectStatus: Boolean(ttLeadGenConfig?.encryptedCredential) ? (ttLeadGenConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
         updatedAt: ttLeadGenConfig?.updatedAt ? ttLeadGenConfig.updatedAt.toISOString() : null
       }
     ];
@@ -310,7 +359,8 @@ export class DatasourceSettingsService {
     organizationId: string,
     userId: string,
     provider: string,
-    apiKey: string
+    apiKey: string,
+    metadata?: { pageId?: string; advertiserId?: string; [key: string]: any }
   ): Promise<{ success: boolean; credentialMasked: string; credentialLastFour: string; status: DataSourceCardStatus }> {
     const normalizedProvider = provider.toLowerCase().replace(/_/g, '-');
     const trimmedKey = (apiKey || '').trim();
@@ -336,6 +386,11 @@ export class DatasourceSettingsService {
         }
       });
 
+      const existingPersistence = (existing?.persistencePolicy && typeof existing.persistencePolicy === 'object')
+        ? (existing.persistencePolicy as any)
+        : {};
+      const updatedPersistence = metadata ? { ...existingPersistence, ...metadata } : existingPersistence;
+
       if (existing) {
         await tx.dataSourceConfig.update({
           where: { id: existing.id },
@@ -345,6 +400,7 @@ export class DatasourceSettingsService {
             credentialLastFour,
             isEnabled: true,
             status: DataSourceStatus.APPROVED,
+            persistencePolicy: updatedPersistence,
             lastTestedAt: new Date(),
             updatedAt: new Date()
           }
@@ -361,6 +417,7 @@ export class DatasourceSettingsService {
             encryptedCredential,
             credentialMasked,
             credentialLastFour,
+            persistencePolicy: updatedPersistence,
             lastTestedAt: new Date()
           }
         });
@@ -673,6 +730,171 @@ export class DatasourceSettingsService {
     }
 
     return { providerName: OPENSTREETMAP_PROVIDER_KEY };
+  }
+
+  /**
+   * Disconnects a provider by wiping its credentials and disabling it.
+   */
+  async disconnectProvider(
+    organizationId: string,
+    userId: string,
+    provider: string
+  ): Promise<{ success: boolean; status: DataSourceCardStatus }> {
+    const normalizedProvider = provider.toLowerCase().replace(/_/g, '-');
+
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.dataSourceConfig.findFirst({
+        where: { organizationId, provider: normalizedProvider }
+      });
+
+      if (existing) {
+        await tx.dataSourceConfig.update({
+          where: { id: existing.id },
+          data: {
+            encryptedCredential: null,
+            credentialMasked: null,
+            credentialLastFour: null,
+            isEnabled: false,
+            status: DataSourceStatus.PENDING,
+            updatedAt: new Date()
+          }
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: `datasource.${normalizedProvider.replace(/-/g, '_')}_disconnected`,
+          entityType: 'DataSourceConfig',
+          entityId: existing?.id || 'none',
+          after: { provider: normalizedProvider, disconnected: true }
+        }
+      });
+    });
+
+    return { success: true, status: 'NOT_CONFIGURED' };
+  }
+
+  /**
+   * Synchronizes and ingests inbound leads from connected social providers
+   * (Facebook Lead Ads or TikTok Lead Gen) into an active Sales Mission.
+   */
+  async syncInboundLeads(
+    organizationId: string,
+    userId: string,
+    provider: string,
+    missionId?: string
+  ): Promise<{ success: boolean; count: number; missionId: string; message: string }> {
+    const normalizedProvider = provider.toLowerCase().replace(/_/g, '-');
+    if (normalizedProvider !== 'facebook-lead-ads' && normalizedProvider !== 'tiktok-lead-gen') {
+      throw new BadRequestError(`Provider "${normalizedProvider}" does not support inbound lead synchronization`);
+    }
+
+    let targetMissionId = missionId;
+    if (targetMissionId) {
+      const mission = await prisma.salesMission.findFirst({
+        where: { id: targetMissionId, organizationId }
+      });
+      if (!mission) {
+        throw new NotFoundError(`Sales mission "${targetMissionId}" not found for this organization`);
+      }
+    } else {
+      const activeMission = await prisma.salesMission.findFirst({
+        where: {
+          organizationId,
+          status: { in: ['READY', 'IN_PROGRESS', 'INITIAL'] }
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (!activeMission) {
+        throw new BadRequestError('No active sales mission found to ingest inbound leads into. Please create or start a mission first.');
+      }
+      targetMissionId = activeMission.id;
+    }
+
+    const decryptedKey = await this.getDecryptedProviderKey(organizationId, normalizedProvider);
+    if (!decryptedKey) {
+      throw new BadRequestError(`Provider "${normalizedProvider}" is not connected or missing authorized credentials`);
+    }
+
+    const providerInstance = defaultRegistry.get(normalizedProvider) as any;
+    if (!providerInstance || typeof providerInstance.fetchInboundLeads !== 'function') {
+      throw new BadRequestError(`Provider "${normalizedProvider}" does not implement lead fetching`);
+    }
+
+    let ingestedCount = 0;
+    try {
+      const leads = await providerInstance.fetchInboundLeads({ apiKey: decryptedKey });
+      for (const lead of leads) {
+        const phone = lead.contacts?.find((c: any) => c.type === 'PHONE')?.rawValue || null;
+        const email = lead.contacts?.find((c: any) => c.type === 'EMAIL')?.rawValue || null;
+
+        await salesMissionService.ingestInboundLead(
+          targetMissionId,
+          {
+            provider: normalizedProvider,
+            externalLeadId: lead.externalId || lead.id,
+            businessName: lead.businessName,
+            phone,
+            email,
+            notes: lead.sourceData?.notes || `Manual sync from ${normalizedProvider}`,
+            metadata: lead.sourceData || {}
+          },
+          { organizationId, userId }
+        );
+        ingestedCount++;
+      }
+
+      const config = await prisma.dataSourceConfig.findFirst({
+        where: { organizationId, provider: normalizedProvider }
+      });
+
+      if (config) {
+        const currentPolicy = (config.refreshPolicy && typeof config.refreshPolicy === 'object') ? (config.refreshPolicy as any) : {};
+        await prisma.dataSourceConfig.update({
+          where: { id: config.id },
+          data: {
+            refreshPolicy: { ...currentPolicy, lastSyncAt: new Date().toISOString(), lastError: null },
+            updatedAt: new Date()
+          }
+        });
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: `datasource.${normalizedProvider.replace(/-/g, '_')}_synced`,
+          entityType: 'DataSourceConfig',
+          entityId: config?.id || 'none',
+          after: { provider: normalizedProvider, ingestedCount, missionId: targetMissionId }
+        }
+      });
+
+      return {
+        success: true,
+        count: ingestedCount,
+        missionId: targetMissionId,
+        message: `Successfully ingested ${ingestedCount} inbound lead(s) from ${normalizedProvider}`
+      };
+    } catch (err: any) {
+      const config = await prisma.dataSourceConfig.findFirst({
+        where: { organizationId, provider: normalizedProvider }
+      });
+      if (config) {
+        const currentPolicy = (config.refreshPolicy && typeof config.refreshPolicy === 'object') ? (config.refreshPolicy as any) : {};
+        await prisma.dataSourceConfig.update({
+          where: { id: config.id },
+          data: {
+            refreshPolicy: { ...currentPolicy, lastError: err?.message || 'Sync failed' },
+            updatedAt: new Date()
+          }
+        });
+      }
+      throw err;
+    }
   }
 }
 

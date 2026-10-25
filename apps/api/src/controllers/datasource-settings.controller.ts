@@ -137,6 +137,44 @@ export class DatasourceSettingsController {
       next(err);
     }
   }
+
+  async disconnectProvider(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const organizationId = req.user!.organizationId;
+      const userId = req.user!.id;
+      const { provider } = req.params;
+
+      const result = await datasourceSettingsService.disconnectProvider(
+        organizationId,
+        userId,
+        provider
+      );
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async syncInboundLeads(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const organizationId = req.user!.organizationId;
+      const userId = req.user!.id;
+      const { provider } = req.params;
+      const missionId = typeof req.body?.missionId === 'string' ? req.body.missionId : undefined;
+
+      const result = await datasourceSettingsService.syncInboundLeads(
+        organizationId,
+        userId,
+        provider,
+        missionId
+      );
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export const datasourceSettingsController = new DatasourceSettingsController();

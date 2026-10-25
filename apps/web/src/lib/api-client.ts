@@ -730,6 +730,15 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ enabled })
     }),
+  disconnectProvider: (provider: string): Promise<{ success: boolean; status: DataSourceCardStatus }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/disconnect`, {
+      method: 'POST'
+    }),
+  syncInboundLeads: (provider: string, missionId?: string): Promise<{ success: boolean; count: number; missionId: string; message: string }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/sync-leads`, {
+      method: 'POST',
+      body: JSON.stringify({ missionId })
+    }),
 
   // Demos Catalog
   getDemos: async (options: RequestInit = {}): Promise<{ data: DemoCatalogItem[] }> => {

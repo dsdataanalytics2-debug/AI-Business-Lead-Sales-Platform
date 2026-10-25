@@ -79,10 +79,14 @@ export const dataSourceCardSchema = z.object({
   requiresCredential: z.boolean(),
   credentialMasked: z.string().nullable().optional(),
   credentialLastFour: z.string().nullable().optional(),
+  requiredPermissions: z.array(z.string()).optional().default([]),
   lastTestedAt: z.string().nullable().optional(),
   lastSuccessfulRequestAt: z.string().nullable().optional(),
+  lastSyncAt: z.string().nullable().optional(),
   lastFailureAt: z.string().nullable().optional(),
   lastErrorCode: z.string().nullable().optional(),
+  lastError: z.string().nullable().optional(),
+  connectStatus: z.enum(['CONNECTED', 'NOT_CONFIGURED', 'BLOCKED', 'DISABLED', 'ERROR']).optional(),
   updatedAt: z.string().nullable().optional()
 });
 

@@ -1180,6 +1180,13 @@ export class SalesMissionService {
       throw new NotFoundError(`Sales Mission "${missionId}" not found`);
     }
 
+    if (!leadInput.externalLeadId?.trim()) {
+      throw new BadRequestError('Inbound lead requires a valid externalLeadId');
+    }
+    if (!leadInput.businessName?.trim()) {
+      throw new BadRequestError('Inbound lead requires a valid businessName');
+    }
+
     const normPhone = leadInput.phone ? normalizePhone(leadInput.phone) : null;
     const normEmail = leadInput.email ? normalizeEmail(leadInput.email) : null;
     const phoneVal = normPhone?.normalizedValue || leadInput.phone || null;
@@ -1260,8 +1267,21 @@ export class SalesMissionService {
     };
 
     if (existingMatch) {
+      // Check if this exact external lead event with identical evidence/notes has already been recorded (replay / repeated webhook)
+      const existingEvidences = (existingMatch.sourceEvidences as any[]) || [];
+      const inputNotes = (leadInput.notes || leadInput.metadata?.notes || '').trim();
+      const hasIdenticalEvidence = existingEvidences.some((ev: any) => {
+        if (ev.externalLeadId !== leadInput.externalLeadId) return false;
+        const evNotes = (ev.metadata?.notes || '').trim();
+        return evNotes === inputNotes;
+      });
+
+      if (hasIdenticalEvidence) {
+        return { buyer: existingMatch, action: 'DUPLICATE' };
+      }
+
       const mergedEvidences = [
-        ...((existingMatch.sourceEvidences as any[]) || []),
+        ...existingEvidences,
         ...initialEvidences
       ];
 
@@ -1384,34 +1404,51 @@ export class SalesMissionService {
       productContext
     );
 
-    const created = await prisma.salesMissionBuyer.create({
-      data: {
-        organizationId: mission.organizationId,
-        salesMissionId: mission.id,
-        externalBusinessId: leadInput.externalLeadId,
-        provider: leadInput.provider,
-        businessName: leadInput.businessName,
-        category: 'Inbound Lead',
-        address: leadInput.address || null,
-        city: leadInput.city || null,
-        country: 'BD',
-        website: null,
-        phone: phoneVal,
-        buyerScore: scoreResult.buyerScore,
-        scoreBreakdown: scoreResult.breakdown as any,
-        matchedBuyerCategory: 'Inbound Lead',
-        searchTargetUsed: `Authorized Inbound Lead (${leadInput.provider})`,
-        sourceData: leadInput as any,
-        status: MissionBuyerStatus.POTENTIAL,
-        sourceEvidences: initialEvidences as any,
-        enrichedContacts: initialContacts as any,
-        sourceConfidence: getSourceConfidenceLevel(scoreResult.breakdown.sourceConfidence || 70),
-        whatsappStatus: 'NOT_VERIFIED',
-        priority: scoreResult.priority,
-        wholesaleIntent: intentResult.level,
-        wholesaleIntentSignals: intentResult.signals as any
+    let created;
+    try {
+      created = await prisma.salesMissionBuyer.create({
+        data: {
+          organizationId: mission.organizationId,
+          salesMissionId: mission.id,
+          externalBusinessId: leadInput.externalLeadId,
+          provider: leadInput.provider,
+          businessName: leadInput.businessName,
+          category: 'Inbound Lead',
+          address: leadInput.address || null,
+          city: leadInput.city || null,
+          country: 'BD',
+          website: null,
+          phone: phoneVal,
+          buyerScore: scoreResult.buyerScore,
+          scoreBreakdown: scoreResult.breakdown as any,
+          matchedBuyerCategory: 'Inbound Lead',
+          searchTargetUsed: `Authorized Inbound Lead (${leadInput.provider})`,
+          sourceData: leadInput as any,
+          status: MissionBuyerStatus.POTENTIAL,
+          sourceEvidences: initialEvidences as any,
+          enrichedContacts: initialContacts as any,
+          sourceConfidence: getSourceConfidenceLevel(scoreResult.breakdown.sourceConfidence || 70),
+          whatsappStatus: 'NOT_VERIFIED',
+          priority: scoreResult.priority,
+          wholesaleIntent: intentResult.level,
+          wholesaleIntentSignals: intentResult.signals as any
+        }
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const existing = await prisma.salesMissionBuyer.findFirst({
+          where: {
+            salesMissionId: mission.id,
+            provider: leadInput.provider,
+            externalBusinessId: leadInput.externalLeadId
+          }
+        });
+        if (existing) {
+          return { buyer: existing, action: 'DUPLICATE' };
+        }
       }
-    });
+      throw err;
+    }
 
     await prisma.salesMission.update({
       where: { id: missionId },

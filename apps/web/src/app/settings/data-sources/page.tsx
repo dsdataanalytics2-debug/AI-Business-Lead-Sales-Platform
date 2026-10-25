@@ -64,6 +64,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: process.env.NODE_ENV === 'production' ? [] : ['DISCOVERY', 'ENRICHMENT'],
     group: 'DISCOVERY',
     discoveryStatus: process.env.NODE_ENV === 'production' ? 'DISABLED' : 'ACTIVE',
+    requiredPermissions: [],
     lastTestedAt: null
   },
   {
@@ -81,6 +82,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['DISCOVERY'],
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
+    requiredPermissions: [],
     lastTestedAt: null
   },
   {
@@ -98,6 +100,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['DISCOVERY'],
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
+    requiredPermissions: [],
     lastTestedAt: null
   },
   {
@@ -115,6 +118,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['DISCOVERY'],
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
+    requiredPermissions: [],
     lastTestedAt: null
   },
   {
@@ -132,6 +136,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['DISCOVERY', 'PROCUREMENT'],
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
+    requiredPermissions: [],
     lastTestedAt: null
   },
   {
@@ -149,6 +154,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['DISCOVERY'],
     group: 'DISCOVERY',
     discoveryStatus: 'NOT_CONFIGURED',
+    requiredPermissions: ['places.places:searchText', 'places.places:searchNearby'],
     lastTestedAt: null
   },
   {
@@ -166,6 +172,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['OWNED_ASSET'],
     group: 'ENRICHMENT_ACCOUNT',
     discoveryStatus: 'UNSUPPORTED',
+    requiredPermissions: ['pages_show_list', 'pages_read_engagement', 'business_management'],
     lastTestedAt: null
   },
   {
@@ -183,6 +190,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['INBOUND_LEADS'],
     group: 'INBOUND_LEADS',
     discoveryStatus: 'UNSUPPORTED',
+    requiredPermissions: ['leads_retrieval', 'pages_manage_ads', 'pages_read_engagement'],
     lastTestedAt: null
   },
   {
@@ -200,6 +208,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['OWNED_ASSET'],
     group: 'ENRICHMENT_ACCOUNT',
     discoveryStatus: 'UNSUPPORTED',
+    requiredPermissions: ['user.info.basic', 'business.account.info'],
     lastTestedAt: null
   },
   {
@@ -217,6 +226,7 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     capabilities: ['INBOUND_LEADS'],
     group: 'INBOUND_LEADS',
     discoveryStatus: 'UNSUPPORTED',
+    requiredPermissions: ['lead.management', 'advertiser.info'],
     lastTestedAt: null
   }
 ];
@@ -242,6 +252,8 @@ export default function DataSourcesSettingsPage() {
 
   // Toggling State
   const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
+  const [isSyncingLeads, setIsSyncingLeads] = useState<string | null>(null);
+  const [isDisconnecting, setIsDisconnecting] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const fetchDataSources = async () => {
@@ -364,10 +376,54 @@ export default function DataSourcesSettingsPage() {
     }
   };
 
+  const handleDisconnect = async (provider: string) => {
+    try {
+      setIsDisconnecting(provider);
+      await apiClient.disconnectProvider(provider);
+      setFeedback({
+        type: 'success',
+        message: `${provider} credentials removed and disconnected successfully`
+      });
+      await fetchDataSources();
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to disconnect provider'
+      });
+      setTimeout(() => setFeedback(null), 4000);
+    } finally {
+      setIsDisconnecting(null);
+    }
+  };
+
+  const handleSyncLeads = async (provider: string) => {
+    try {
+      setIsSyncingLeads(provider);
+      const res = await apiClient.syncInboundLeads(provider);
+      setFeedback({
+        type: 'success',
+        message: res.message || `Successfully synced ${res.count} inbound lead(s)`
+      });
+      await fetchDataSources();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to sync inbound leads'
+      });
+      setTimeout(() => setFeedback(null), 4000);
+    } finally {
+      setIsSyncingLeads(null);
+    }
+  };
+
   const renderCard = (ds: DataSourceCardDTO) => {
     const Icon = PROVIDER_ICONS[ds.provider] || Database;
     const isTesting = testingProvider === ds.provider;
     const isToggling = togglingProvider === ds.provider;
+    const isSyncing = isSyncingLeads === ds.provider;
+    const isDisconnectingThis = isDisconnecting === ds.provider;
     const isConfigured = ds.isConfigured;
     const isDiscoveryUnsupported = ds.discoveryStatus === 'UNSUPPORTED' || !ds.capabilities?.includes('DISCOVERY');
 
@@ -447,6 +503,23 @@ export default function DataSourcesSettingsPage() {
             </div>
           )}
 
+          {/* Required Permissions */}
+          {ds.requiredPermissions && ds.requiredPermissions.length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[10px] uppercase font-semibold text-slate-400">Required API Permissions:</span>
+              <div className="flex flex-wrap gap-1">
+                {ds.requiredPermissions.map((perm) => (
+                  <span
+                    key={perm}
+                    className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300"
+                  >
+                    {perm}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Description */}
           <p className="text-xs text-slate-400 leading-relaxed">
             {ds.description}
@@ -483,10 +556,45 @@ export default function DataSourcesSettingsPage() {
               </div>
             )}
 
+            {ds.connectStatus && (
+              <div className="flex items-center justify-between text-slate-400">
+                <span>Connect Status:</span>
+                <span
+                  className={`font-semibold ${
+                    ds.connectStatus === 'CONNECTED'
+                      ? 'text-emerald-400'
+                      : ds.connectStatus === 'DISABLED'
+                      ? 'text-slate-400'
+                      : ds.connectStatus === 'ERROR'
+                      ? 'text-rose-400'
+                      : 'text-amber-400'
+                  }`}
+                >
+                  {ds.connectStatus}
+                </span>
+              </div>
+            )}
+
             {ds.lastTestedAt && (
               <div className="flex items-center justify-between text-slate-400">
                 <span>Last Tested:</span>
                 <span>{formatDate(ds.lastTestedAt)}</span>
+              </div>
+            )}
+
+            {ds.lastSyncAt && (
+              <div className="flex items-center justify-between text-slate-400">
+                <span>Last Inbound Sync:</span>
+                <span>{formatDate(ds.lastSyncAt)}</span>
+              </div>
+            )}
+
+            {ds.lastError && (
+              <div className="flex items-center justify-between text-rose-400 text-[11px]">
+                <span>Last Error:</span>
+                <span className="truncate max-w-[200px]" title={ds.lastError}>
+                  {ds.lastError}
+                </span>
               </div>
             )}
           </div>
@@ -494,7 +602,7 @@ export default function DataSourcesSettingsPage() {
 
         {/* Actions */}
         <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => handleTestConnection(ds.provider)}
               disabled={isTesting || (ds.requiresCredential && !isConfigured) || (ds.provider === 'mock' && ds.status === 'DISABLED')}
@@ -514,6 +622,28 @@ export default function DataSourcesSettingsPage() {
               >
                 <Key className="w-3.5 h-3.5" />
                 {isConfigured ? 'Rotate Key' : 'Configure Key'}
+              </button>
+            )}
+
+            {ds.capabilities?.includes('INBOUND_LEADS') && (
+              <button
+                onClick={() => handleSyncLeads(ds.provider)}
+                disabled={isSyncing || !isConfigured || !ds.isEnabled}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 transition flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                {isSyncing ? 'Syncing...' : 'Sync Leads'}
+              </button>
+            )}
+
+            {ds.requiresCredential && isConfigured && (
+              <button
+                onClick={() => handleDisconnect(ds.provider)}
+                disabled={isDisconnectingThis}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 transition flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <X className="w-3.5 h-3.5" />
+                {isDisconnectingThis ? 'Disconnecting...' : 'Disconnect'}
               </button>
             )}
           </div>

@@ -20,6 +20,7 @@ import { campaignRouter } from './routes/campaign.routes.js';
 import { datasourceSettingsRouter } from './routes/datasource-settings.routes.js';
 import { metaWhatsAppWebhookRouter } from './routes/meta-webhook.routes.js';
 import { resendEmailWebhookRouter } from './routes/resend-webhook.routes.js';
+import { metaLeadAdsWebhookRouter, tiktokLeadGenWebhookRouter } from './routes/social-lead-webhook.routes.js';
 import { locationRouter } from './routes/location.routes.js';
 import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
@@ -59,6 +60,8 @@ export function createApp(): Express {
   // Dedicated Webhook routes (provider-specific routes with dedicated raw-body parsing)
   app.use('/api/v1/webhooks/meta/whatsapp', metaWhatsAppWebhookRouter);
   app.use('/api/v1/webhooks/resend/email', resendEmailWebhookRouter);
+  app.use('/api/v1/webhooks/meta/leads', metaLeadAdsWebhookRouter);
+  app.use('/api/v1/webhooks/tiktok/leads', tiktokLeadGenWebhookRouter);
 
   // Application body parsing (normal JSON parser for application routes, WITHOUT rawBody attachment)
   app.use(express.json({ limit: '2mb' }));
