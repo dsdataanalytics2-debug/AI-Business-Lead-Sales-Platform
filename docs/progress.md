@@ -1,5 +1,12 @@
 # LeadMate Progress Tracking
 
+## Last session summary (2026-12-24)
+- Fixed 5 critical issues from the full-app review: sample data reachable in production; opt-outs not blocking outreach; website analyzer failing on Node 20+ (pinned DNS lookup shape); Products/Sales Missions screens reading wrong response shapes; production API/worker start unable to load workspace packages.
+- Test hygiene: suites that wipe all users now first delete rows that RESTRICT user deletion (`apps/api/src/tests/helpers/user-dependent-cleanup.ts`); the two suites that leaked data now clean up their own organization.
+- Verified: typecheck passes; full suite 2475 passed / 1 failed / 33 skipped — remaining failures need Redis, which was not running at the end of the session.
+- Owner to do: run `npm run db:backfill-suppression` once per environment; confirm the suppression approach (sign-off area); start Redis and re-run tests.
+- Still open (not in this fix): sales-executive lead scoping, Meta lead webhook placeholder secret, missing suppression checks on drafts/demos/stage moves, unfinished OAuth work (uncommitted), ESLint not installed, dependency advisories.
+
 ## Active Milestone: M8 — Buyer Discovery + Contact Enrichment + Dashboard Providers ⏳ IN PROGRESS
 - **Status:** IN PROGRESS
 - **Base Checkpoint:** `f4d6c5b1e749f5d07c1437654d868e2f3774cc27` (`docs(m7): close team and analytics milestone`)
