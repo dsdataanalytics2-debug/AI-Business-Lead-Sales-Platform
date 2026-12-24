@@ -19,7 +19,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:migrate": "npm run db:migrate -w packages/db",
     "db:seed": "npm run db:seed -w packages/db",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "db:backfill-suppression": "node --import tsx scripts/backfill-suppression-list.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",

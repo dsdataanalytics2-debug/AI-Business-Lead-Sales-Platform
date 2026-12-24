@@ -39,3 +39,4 @@ export * from './resend-email-normalizer.js';
 export * from './personalization-composer.js';
 export * from './reply-classifier.js';
 export * from './suppression-matcher.js';
+export * from './suppression-list-entries.js';
