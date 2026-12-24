@@ -34,6 +34,9 @@ export * from './meta-whatsapp-provider.js';
 export * from './meta-whatsapp-normalizer.js';
 export * from './resend-email-provider.js';
 export * from './resend-email-normalizer.js';
+export * from './smtp-email-provider.js';
+export * from './unsubscribe-token.js';
+export * from './smtp-bounce-parser.js';
 
 // Sub-Phase C
 export * from './personalization-composer.js';

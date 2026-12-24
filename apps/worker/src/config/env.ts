@@ -15,12 +15,41 @@ const workerEnvSchema = z.object({
   META_WHATSAPP_BASE_URL: z.string().default('https://graph.facebook.com'),
   META_WHATSAPP_TIMEOUT_MS: z.coerce.number().default(10000),
 
-  OUTREACH_EMAIL_PROVIDER: z.enum(['mock', 'resend']).optional(),
+  OUTREACH_EMAIL_PROVIDER: z.enum(['mock', 'resend', 'smtp']).optional(),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().optional(),
   RESEND_FROM_NAME: z.string().optional(),
   RESEND_API_BASE_URL: z.string().default('https://api.resend.com'),
-  RESEND_TIMEOUT_MS: z.coerce.number().default(10000)
+  RESEND_TIMEOUT_MS: z.coerce.number().default(10000),
+
+  // SMTP (e.g. Hostinger business mailbox)
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_SECURE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM_EMAIL: z.string().optional(),
+  SMTP_FROM_NAME: z.string().optional(),
+  SMTP_REPLY_TO: z.string().optional(),
+  /** Emails per mailbox per UTC day. Keep it below the mailbox plan limit; start low while warming up. */
+  SMTP_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+  SMTP_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
+  /** Sender name and postal address printed in every email footer. */
+  EMAIL_FOOTER_TEXT: z.string().optional(),
+  /** Public URL of the API, used for unsubscribe links (e.g. https://app.example.com). */
+  PUBLIC_API_URL: z.string().optional(),
+  UNSUBSCRIBE_TOKEN_SECRET: z.string().optional(),
+
+  // IMAP bounce reading (same mailbox as SMTP). Off unless IMAP_HOST is set.
+  IMAP_HOST: z.string().optional(),
+  IMAP_PORT: z.coerce.number().int().positive().default(993),
+  IMAP_USER: z.string().optional(),
+  IMAP_PASS: z.string().optional(),
+  IMAP_MAILBOX: z.string().default('INBOX'),
+  IMAP_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000)
 }).superRefine((data, ctx) => {
   const isProduction = data.NODE_ENV === 'production';
   if (isProduction && !data.OUTREACH_WHATSAPP_PROVIDER) {
@@ -61,6 +90,30 @@ const workerEnvSchema = z.object({
   }
 
   const effectiveEmailProvider = data.OUTREACH_EMAIL_PROVIDER ?? 'mock';
+
+  if (effectiveEmailProvider === 'smtp') {
+    const required: Array<[keyof typeof data, string]> = [
+      ['SMTP_HOST', 'SMTP_HOST is required when OUTREACH_EMAIL_PROVIDER is smtp'],
+      ['SMTP_USER', 'SMTP_USER is required when OUTREACH_EMAIL_PROVIDER is smtp'],
+      ['SMTP_PASS', 'SMTP_PASS is required when OUTREACH_EMAIL_PROVIDER is smtp'],
+      ['SMTP_FROM_EMAIL', 'SMTP_FROM_EMAIL is required when OUTREACH_EMAIL_PROVIDER is smtp'],
+      ['EMAIL_FOOTER_TEXT', 'EMAIL_FOOTER_TEXT (sender name and postal address) is required when OUTREACH_EMAIL_PROVIDER is smtp'],
+      ['PUBLIC_API_URL', 'PUBLIC_API_URL is required for unsubscribe links when OUTREACH_EMAIL_PROVIDER is smtp']
+    ];
+    for (const [key, message] of required) {
+      const value = data[key];
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message });
+      }
+    }
+    if (!data.UNSUBSCRIBE_TOKEN_SECRET || data.UNSUBSCRIBE_TOKEN_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['UNSUBSCRIBE_TOKEN_SECRET'],
+        message: 'UNSUBSCRIBE_TOKEN_SECRET (32+ characters, same value as the API) is required when OUTREACH_EMAIL_PROVIDER is smtp'
+      });
+    }
+  }
 
   if (effectiveEmailProvider === 'resend') {
     if (!data.RESEND_API_KEY || data.RESEND_API_KEY.trim().length === 0) {

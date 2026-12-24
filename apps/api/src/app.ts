@@ -24,6 +24,7 @@ import { metaLeadAdsWebhookRouter, tiktokLeadGenWebhookRouter } from './routes/s
 import { locationRouter } from './routes/location.routes.js';
 import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
+import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
@@ -92,6 +93,7 @@ export function createApp(): Express {
   app.use('/api/v1/settings/ai-models', aiSettingsRouter);
   app.use('/api/v1/locations', locationRouter);
   app.use('/api/v1/ai', aiRouter);
+  app.use('/api/v1/unsubscribe', unsubscribeRouter);
 
 
   // 404 handler

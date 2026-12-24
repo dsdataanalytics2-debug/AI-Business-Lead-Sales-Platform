@@ -250,6 +250,14 @@ export async function locationSearchRateLimiter(req: Request, res: Response, nex
 }
 
 /**
+ * Public unsubscribe endpoint: 30 requests/min per IP.
+ */
+export async function unsubscribeRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  await applyRateLimit('unsubscribe', key, 30, 60, 'Too many requests. Please try again shortly.', req, res, next);
+}
+
+/**
  * Global helper to reset all local rate limiter state in tests.
  */
 export function resetAllRateLimiters(): void {

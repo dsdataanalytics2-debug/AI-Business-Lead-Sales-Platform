@@ -57,13 +57,15 @@ const envSchema = z.object({
   META_WHATSAPP_BASE_URL: z.string().default('https://graph.facebook.com'),
   META_WHATSAPP_TIMEOUT_MS: z.coerce.number().default(10000),
 
-  OUTREACH_EMAIL_PROVIDER: z.enum(['mock', 'resend']).optional(),
+  OUTREACH_EMAIL_PROVIDER: z.enum(['mock', 'resend', 'smtp']).optional(),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().optional(),
   RESEND_FROM_NAME: z.string().optional(),
   RESEND_API_BASE_URL: z.string().default('https://api.resend.com'),
   RESEND_TIMEOUT_MS: z.coerce.number().default(10000),
-  RESEND_WEBHOOK_SECRET: z.string().optional()
+  RESEND_WEBHOOK_SECRET: z.string().optional(),
+  /** Signs unsubscribe links in outreach email (same value in API and worker; 32+ chars). */
+  UNSUBSCRIBE_TOKEN_SECRET: z.string().optional()
 }).superRefine((data, ctx) => {
   const isProduction = data.NODE_ENV === 'production';
 
@@ -131,6 +133,14 @@ const envSchema = z.object({
   }
 
   const effectiveEmailProvider = data.OUTREACH_EMAIL_PROVIDER ?? 'mock';
+
+  if (effectiveEmailProvider === 'smtp' && (!data.UNSUBSCRIBE_TOKEN_SECRET || data.UNSUBSCRIBE_TOKEN_SECRET.length < 32)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['UNSUBSCRIBE_TOKEN_SECRET'],
+      message: 'UNSUBSCRIBE_TOKEN_SECRET (32+ characters, same value as the worker) is required when OUTREACH_EMAIL_PROVIDER is smtp'
+    });
+  }
 
   if (effectiveEmailProvider === 'resend') {
     if (!data.RESEND_API_KEY || data.RESEND_API_KEY.trim().length === 0) {

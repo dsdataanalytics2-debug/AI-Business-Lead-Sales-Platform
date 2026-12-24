@@ -19,6 +19,9 @@ import {
   outreachDeliveryWorker,
   createOutreachDeliveryWorker
 } from './workers/outreach-delivery.worker.js';
+import { startSmtpBouncePoller } from './workers/smtp-bounce-poller.js';
+import { workerEnv } from './config/env.js';
+import { createRedisConnection } from './config/redis.js';
 
 export {
   createMaintenanceQueue,
@@ -59,9 +62,29 @@ async function startWorker() {
     'LeadMate Worker is running and ready to process jobs'
   );
 
+  let stopBouncePoller: (() => void) | null = null;
+  if (workerEnv.OUTREACH_EMAIL_PROVIDER === 'smtp' && workerEnv.IMAP_HOST) {
+    const fromDomain = (workerEnv.SMTP_FROM_EMAIL ?? '').split('@')[1] ?? '';
+    stopBouncePoller = startSmtpBouncePoller({
+      imap: {
+        host: workerEnv.IMAP_HOST,
+        port: workerEnv.IMAP_PORT,
+        user: workerEnv.IMAP_USER || workerEnv.SMTP_USER || '',
+        pass: workerEnv.IMAP_PASS || workerEnv.SMTP_PASS || '',
+        mailbox: workerEnv.IMAP_MAILBOX
+      },
+      ownDomain: fromDomain,
+      intervalMs: workerEnv.IMAP_POLL_INTERVAL_MS,
+      redis: createRedisConnection({ name: 'smtp-bounce-poller' }),
+      lockKey: `${REDIS_PREFIX}:smtp-bounce-poller:lock`
+    });
+    logger.info({ intervalMs: workerEnv.IMAP_POLL_INTERVAL_MS }, 'SMTP bounce poller started (read-only IMAP)');
+  }
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down worker gracefully...');
     try {
+      stopBouncePoller?.();
       await maintenanceWorker.close();
       await maintenanceQueue.close();
       await outreachDeliveryWorker.close();
