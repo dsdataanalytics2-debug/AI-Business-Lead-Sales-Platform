@@ -1,6 +1,13 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-24, second session)
+## Last session summary (2026-12-24, third session — page reorganization)
+- Sidebar grouped by the order of the work: Find buyers (Products, Buyer Missions — was "AI Sales Engine", Business Search), CRM (Contacts = list, pipeline board and Add/Import as tabs), Outreach (Campaigns, Demo Library — was "StoreMate Demos"), Admin. Campaign modal shows the real load error and links to import / Buyer Missions / Business Search when there are no contacts.
+- Demo Library: many demos per product (`demo_library_items`, migration `20261224180000_add_demo_library_items`), `/api/v1/demo-library` (read: demos:generate, write: demos:manage, audit-logged). The lead page lists demos that fit the lead's industry and likely language (suppressed lead → 409, sales executive → assigned leads only); "Use in next draft" sends `demoLibraryItemId` and the server adds that active demo's link to the draft body, which still needs approval. Per-lead StoreMate demo sites are a tab of the same page.
+- Buyer Missions: select buyers (not saved, not Do Not Contact) and "Save selected to CRM" — up to 50 per run, 2 at a time, through the existing one-buyer save request; per-buyer failures are listed.
+- Verified: typecheck passes in all workspaces; full suite 164 files / 2632 tests passed (Redis running); web build passes. Migration applied to the dev and test databases.
+- Owner to do: sign off the Demo Library (demo safety area) and the draft demo link; add your demos in Demo Library.
+
+## Previous session summary (2026-12-24, second session)
 - Security/deploy hardening: sales-executive lead scoping (lists + 403 on foreign leads), login limiter counts failures only, suppression gates on drafts/demos/outreach stages, WON verifier = session user, Meta/TikTok lead webhooks without fallback secrets, AI and product-analysis routes need LEADS_WRITE, CSV export escapes formula cells and skips suppressed buyers, `API_HOST`/`TRUST_PROXY` settings, production refuses an invalid encryption key, `npm run db:migrate:deploy|status`.
 - Contacts: website enrichment follows Impressum/Kontakt pages and decodes obfuscated emails; mission "Save to CRM" keeps website-found emails with evidence (`POST /sales-missions/:id/buyers/:buyerId/save-to-crm`); bounded discovery enrichment (4 parallel, 30 s budget).
 - Own lists: `POST /api/v1/leads` (manual add) and `POST /api/v1/leads/import` (CSV) with source note, lawful basis, consent note, ISO-2 country, duplicate/suppression report, optional MX check; web page `/leads/import`. Migration `20261224120000_add_lead_import_provenance_and_lawful_basis` (additive).
@@ -9,7 +16,7 @@
 - Owner to do: sign off the AUTH and suppression changes; generate production keys (`CREDENTIAL_ENCRYPTION_KEY` in the dev .env is not valid base64); start Redis locally for the 2 Redis-only suites; decide on a bulk-campaign milestone (needs an amendment to hard rule 2.1.7).
 - Still open: OAuth work in progress (uncommitted, not touched), ESLint not installed, dependency advisories, test DB drift on `data_source_configs.is_active`, reply detection from IMAP, a reconciler for deliveries stuck in QUEUED/PROCESSING.
 
-## Previous session summary (2026-12-24)
+## Earlier session summary (2026-12-24, first session)
 - Fixed 5 critical issues from the full-app review: sample data reachable in production; opt-outs not blocking outreach; website analyzer failing on Node 20+ (pinned DNS lookup shape); Products/Sales Missions screens reading wrong response shapes; production API/worker start unable to load workspace packages.
 - Test hygiene: suites that wipe all users now first delete rows that RESTRICT user deletion (`apps/api/src/tests/helpers/user-dependent-cleanup.ts`); the two suites that leaked data now clean up their own organization.
 - Verified: typecheck passes; full suite 2475 passed / 1 failed / 33 skipped — remaining failures need Redis, which was not running at the end of the session.
