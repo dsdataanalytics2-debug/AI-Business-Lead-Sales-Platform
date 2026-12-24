@@ -19,6 +19,7 @@ import {
 import { Permissions } from '@leadmate/shared';
 import { useAuth } from '@/lib/auth-context';
 import { AppShell } from '@/components/layout/app-shell';
+import { ContactsTabs } from '@/components/leads/contacts-tabs';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { getSafeExternalUrl } from '@/lib/safe-url';
 import { formatDate } from '@/lib/format-date';
@@ -262,10 +263,10 @@ export default function LeadsPage() {
               <div className="p-2 rounded-xl bg-indigo-950/80 border border-indigo-800/60 text-indigo-400">
                 <Users className="w-5 h-5" />
               </div>
-              <h1 className="text-xl font-bold text-slate-100 tracking-tight">Master Lead Database</h1>
+              <h1 className="text-xl font-bold text-slate-100 tracking-tight">Contacts</h1>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Authoritative, deduplicated business lead records discovered across marketing channels.
+              Every business you can sell to: found by Buyer Missions and Business Search, or added by you.
             </p>
           </div>
 
@@ -277,17 +278,10 @@ export default function LeadsPage() {
               <Search className="w-4 h-4" />
               <span>Business Search</span>
             </Link>
-            {hasPermission(Permissions.LEADS_WRITE) && (
-              <Link
-                href="/leads/import"
-                className="px-3.5 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition-all flex items-center gap-2 cursor-pointer"
-              >
-                <Users className="w-4 h-4" />
-                <span>Add / Import</span>
-              </Link>
-            )}
           </div>
         </div>
+
+        <ContactsTabs active="list" />
 
         {/* Filter Controls Card */}
         <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 shadow-md space-y-4">

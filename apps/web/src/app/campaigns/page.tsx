@@ -76,6 +76,8 @@ export default function CampaignsPage() {
   const [modalName, setModalName] = useState('');
   const [modalChannel, setModalChannel] = useState<OutreachChannel>(OutreachChannel.WHATSAPP);
   const [availableLeads, setAvailableLeads] = useState<LeadSummary[]>([]);
+  const [leadsLoading, setLeadsLoading] = useState(false);
+  const [leadsError, setLeadsError] = useState<string | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -100,6 +102,8 @@ export default function CampaignsPage() {
     setIsModalOpen(true);
     setModalName('');
     setSelectedLeadIds([]);
+    setLeadsError(null);
+    setLeadsLoading(true);
     try {
       const res = await apiClient.leads.list({ limit: 50 });
       const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
@@ -108,8 +112,11 @@ export default function CampaignsPage() {
       if (list.length > 0) {
         setSelectedLeadIds(list.slice(0, 3).map((l: LeadSummary) => l.id));
       }
-    } catch {
+    } catch (err: any) {
       setAvailableLeads([]);
+      setLeadsError(err?.message || 'Could not load contacts');
+    } finally {
+      setLeadsLoading(false);
     }
   };
 
@@ -414,10 +421,27 @@ export default function CampaignsPage() {
                   </div>
 
                   <div className="max-h-48 overflow-y-auto space-y-1.5 p-2 bg-slate-950 border border-slate-800 rounded-lg">
-                    {(!availableLeads || availableLeads.length === 0) ? (
-                      <p className="text-xs text-slate-500 text-center py-4">
-                        No leads available. Save leads from Business Search first.
+                    {leadsLoading ? (
+                      <p className="text-xs text-slate-500 text-center py-4">Loading contacts…</p>
+                    ) : leadsError ? (
+                      <p role="alert" className="text-xs text-rose-300 text-center py-4">
+                        Could not load contacts: {leadsError}
                       </p>
+                    ) : (!availableLeads || availableLeads.length === 0) ? (
+                      <div className="text-xs text-slate-400 text-center py-4 space-y-2">
+                        <p>No contacts yet. A campaign needs contacts saved in your CRM.</p>
+                        <p className="flex flex-wrap items-center justify-center gap-2">
+                          <Link href="/leads/import" className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
+                            Add or import contacts
+                          </Link>
+                          <Link href="/sales-missions" className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
+                            Save buyers from a Buyer Mission
+                          </Link>
+                          <Link href="/business-search" className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
+                            Business Search
+                          </Link>
+                        </p>
+                      </div>
                     ) : (
                       (availableLeads || []).map((lead) => {
                         const isSelected = selectedLeadIds.includes(lead.id);

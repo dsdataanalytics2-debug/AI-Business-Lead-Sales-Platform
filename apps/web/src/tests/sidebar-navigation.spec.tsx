@@ -29,18 +29,19 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
     vi.clearAllMocks();
   });
 
-  it('1. All 8 navigable routes render genuine links without "Soon" badges for super admin', () => {
+  it('1. All 10 navigable routes render genuine links without "Soon" badges for super admin', () => {
     mockUser = { id: 'sa-1', name: 'Super Admin', email: 'sa@test.com', role: Role.SUPER_ADMIN };
     mockHasPermission.mockReturnValue(true);
 
     const html = renderToStaticMarkup(<AppShell><div>Content</div></AppShell>);
 
-    // All 8 routes must have clickable links
+    // All 10 routes must have clickable links
     expect(html).toContain('href="/dashboard"');
+    expect(html).toContain('href="/products"');
+    expect(html).toContain('href="/sales-missions"');
     expect(html).toContain('href="/leads"');
     expect(html).toContain('href="/business-search"');
     expect(html).toContain('href="/campaigns"');
-    expect(html).toContain('href="/pipeline"');
     expect(html).toContain('href="/demos"');
     expect(html).toContain('href="/team"');
     expect(html).toContain('href="/settings"');
@@ -49,11 +50,32 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
     expect(html).not.toContain('Soon');
   });
 
-  it('2. Route safety audit: all 8 navigation items point to existing physical app pages', () => {
+  it('1b. Items are grouped in work order: find buyers, CRM, outreach, admin', () => {
+    mockUser = { id: 'sa-1', name: 'Super Admin', email: 'sa@test.com', role: Role.SUPER_ADMIN };
+    mockHasPermission.mockReturnValue(true);
+
+    const html = renderToStaticMarkup(<AppShell><div>Content</div></AppShell>);
+    const order = ['Find buyers', 'Products', 'Buyer Missions', 'Business Search', 'CRM', 'Contacts', 'Outreach', 'Campaigns', 'Demo Library', 'Admin', 'Team', 'Settings'];
+    let last = html.indexOf('Dashboard');
+    expect(last).toBeGreaterThanOrEqual(0);
+    for (const label of order) {
+      const at = html.indexOf('>' + label + '<', last);
+      expect(at, label).toBeGreaterThan(last);
+      last = at;
+    }
+    // The pipeline board is a tab of Contacts, not a separate sidebar entry
+    expect(html).not.toContain('CRM Pipeline');
+    expect(html).not.toContain('AI Sales Engine');
+  });
+
+  it('2. Route safety audit: all navigation items and Contacts tabs point to existing physical app pages', () => {
     const appDir = path.resolve(__dirname, '../app');
 
     const activeRoutes = [
       { href: '/dashboard', pageFile: 'dashboard/page.tsx' },
+      { href: '/products', pageFile: 'products/page.tsx' },
+      { href: '/sales-missions', pageFile: 'sales-missions/page.tsx' },
+      { href: '/leads/import', pageFile: 'leads/import/page.tsx' },
       { href: '/leads', pageFile: 'leads/page.tsx' },
       { href: '/business-search', pageFile: 'business-search/page.tsx' },
       { href: '/campaigns', pageFile: 'campaigns/page.tsx' },
@@ -76,16 +98,20 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
 
     const html = renderToStaticMarkup(<AppShell><div>Content</div></AppShell>);
 
-    // Should see Dashboard (no perm required), Leads, Business Search, CRM Pipeline
+    // Should see Dashboard (no perm required), Products, Buyer Missions, Business Search, Contacts
     expect(html).toContain('href="/dashboard"');
+    expect(html).toContain('href="/products"');
+    expect(html).toContain('href="/sales-missions"');
     expect(html).toContain('href="/leads"');
     expect(html).toContain('href="/business-search"');
-    expect(html).toContain('href="/pipeline"');
 
     // Should NOT see Team (requires USERS_READ), Campaigns (requires CAMPAIGNS_MANAGE), Demos (requires DEMOS_GENERATE), Settings (requires USERS_MANAGE)
     expect(html).not.toContain('href="/team"');
     expect(html).not.toContain('href="/campaigns"');
     expect(html).not.toContain('href="/demos"');
     expect(html).not.toContain('href="/settings"');
+    // A section with no visible items shows no heading
+    expect(html).not.toContain('>Outreach<');
+    expect(html).not.toContain('>Admin<');
   });
 });

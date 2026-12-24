@@ -9,7 +9,6 @@ import {
   Users,
   Search,
   Megaphone,
-  Kanban,
   Globe,
   UserCheck,
   Settings,
@@ -29,21 +28,54 @@ interface NavItem {
   badge?: string;
   isPlaceholder?: boolean;
   permission?: Permission;
+  /** Other paths that belong to this item (marks it active). */
+  matchPaths?: string[];
 }
 
-const navItems: NavItem[] = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { label: 'Products', href: '/products', icon: Package, permission: Permissions.LEADS_READ },
-  { label: 'AI Sales Engine', href: '/sales-missions', icon: Target, permission: Permissions.LEADS_READ },
-  { label: 'Leads', href: '/leads', icon: Users, permission: Permissions.LEADS_READ },
-  { label: 'Business Search', href: '/business-search', icon: Search, permission: Permissions.LEADS_READ },
-  { label: 'Campaigns', href: '/campaigns', icon: Megaphone, permission: Permissions.CAMPAIGNS_MANAGE },
-  { label: 'CRM Pipeline', href: '/pipeline', icon: Kanban, permission: Permissions.LEADS_READ },
-  { label: 'StoreMate Demos', href: '/demos', icon: Globe, permission: Permissions.DEMOS_GENERATE },
-  { label: 'Team', href: '/team', icon: UserCheck, permission: Permissions.USERS_READ },
-  { label: 'Settings', href: '/settings', icon: Settings, permission: Permissions.USERS_MANAGE }
+interface NavSection {
+  /** Section heading; omitted for the top item. */
+  title?: string;
+  items: NavItem[];
+}
+
+/** Sidebar grouped by the order of the work: find buyers -> CRM -> outreach -> admin. */
+export const navSections: NavSection[] = [
+  { items: [{ label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }] },
+  {
+    title: 'Find buyers',
+    items: [
+      { label: 'Products', href: '/products', icon: Package, permission: Permissions.LEADS_READ },
+      { label: 'Buyer Missions', href: '/sales-missions', icon: Target, permission: Permissions.LEADS_READ },
+      { label: 'Business Search', href: '/business-search', icon: Search, permission: Permissions.LEADS_READ }
+    ]
+  },
+  {
+    title: 'CRM',
+    items: [
+      // List, pipeline board and import live under one item (tabs on the page).
+      { label: 'Contacts', href: '/leads', icon: Users, permission: Permissions.LEADS_READ, matchPaths: ['/pipeline'] }
+    ]
+  },
+  {
+    title: 'Outreach',
+    items: [
+      { label: 'Campaigns', href: '/campaigns', icon: Megaphone, permission: Permissions.CAMPAIGNS_MANAGE },
+      { label: 'Demo Library', href: '/demos', icon: Globe, permission: Permissions.DEMOS_GENERATE }
+    ]
+  },
+  {
+    title: 'Admin',
+    items: [
+      { label: 'Team', href: '/team', icon: UserCheck, permission: Permissions.USERS_READ },
+      { label: 'Settings', href: '/settings', icon: Settings, permission: Permissions.USERS_MANAGE }
+    ]
+  }
 ];
 
+function isItemActive(item: NavItem, pathname: string | null): boolean {
+  if (!pathname) return false;
+  return [item.href, ...(item.matchPaths ?? [])].some((p) => pathname === p || pathname.startsWith(p + '/'));
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, hasPermission, logout } = useAuth();
@@ -52,7 +84,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const visibleNavItems = navItems.filter((item) => !item.permission || hasPermission(item.permission));
+  const visibleSections = navSections
+    .map((section) => ({ ...section, items: section.items.filter((item) => !item.permission || hasPermission(item.permission)) }))
+    .filter((section) => section.items.length > 0);
 
   const handleLogout = async () => {
     try {
@@ -87,43 +121,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href;
-            return (
-              <div key={item.label}>
-                {item.isPlaceholder ? (
-                  <div
-                    className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 cursor-not-allowed select-none hover:bg-slate-900/50"
-                    title="Module planned for future milestone"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 text-slate-600" />
-                      <span>{item.label}</span>
-                    </div>
-                    <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
-                      Soon
-                    </span>
+        <nav className="flex-1 px-3 py-4 space-y-4 overflow-y-auto">
+          {visibleSections.map((section) => (
+            <div key={section.title ?? 'top'} className="space-y-1">
+              {section.title && (
+                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{section.title}</div>
+              )}
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = isItemActive(item, pathname);
+                return (
+                  <div key={item.label}>
+                    {item.isPlaceholder ? (
+                      <div
+                        className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 cursor-not-allowed select-none hover:bg-slate-900/50"
+                        title="Module planned for future milestone"
+                      >
+                        <div className="flex items-center gap-3">
+                          <Icon className="w-4 h-4 text-slate-600" />
+                          <span>{item.label}</span>
+                        </div>
+                        <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                          Soon
+                        </span>
+                      </div>
+                    ) : (
+                      <Link
+                        href={item.href}
+                        className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                          isActive
+                            ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
+                            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Icon className="w-4 h-4" />
+                          <span>{item.label}</span>
+                        </div>
+                      </Link>
+                    )}
                   </div>
-                ) : (
-                  <Link
-                    href={item.href}
-                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                      isActive
-                        ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <Icon className="w-4 h-4" />
-                      <span>{item.label}</span>
-                    </div>
-                  </Link>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {/* User Card in Sidebar Bottom */}
@@ -167,36 +208,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 py-4 space-y-1 overflow-y-auto">
-              {visibleNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href;
-                return (
-                  <div key={item.label} onClick={() => !item.isPlaceholder && setMobileOpen(false)}>
-                    {item.isPlaceholder ? (
-                      <div className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 cursor-not-allowed">
-                        <div className="flex items-center gap-3">
-                          <Icon className="w-4 h-4 text-slate-600" />
-                          <span>{item.label}</span>
-                        </div>
-                        <span className="text-[9px] bg-slate-800 text-slate-400 px-1 py-0.5 rounded font-mono uppercase">Soon</span>
+            <nav className="flex-1 py-4 space-y-4 overflow-y-auto">
+              {visibleSections.map((section) => (
+                <div key={section.title ?? 'top'} className="space-y-1">
+                  {section.title && (
+                    <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{section.title}</div>
+                  )}
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = isItemActive(item, pathname);
+                    return (
+                      <div key={item.label} onClick={() => !item.isPlaceholder && setMobileOpen(false)}>
+                        {item.isPlaceholder ? (
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-500 cursor-not-allowed">
+                            <div className="flex items-center gap-3">
+                              <Icon className="w-4 h-4 text-slate-600" />
+                              <span>{item.label}</span>
+                            </div>
+                            <span className="text-[9px] bg-slate-800 text-slate-400 px-1 py-0.5 rounded font-mono uppercase">Soon</span>
+                          </div>
+                        ) : (
+                          <Link
+                            href={item.href}
+                            className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium ${
+                              isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <Icon className="w-4 h-4" />
+                              <span>{item.label}</span>
+                            </div>
+                          </Link>
+                        )}
                       </div>
-                    ) : (
-                      <Link
-                        href={item.href}
-                        className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium ${
-                          isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <Icon className="w-4 h-4" />
-                          <span>{item.label}</span>
-                        </div>
-                      </Link>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
             <button
               onClick={handleLogout}
