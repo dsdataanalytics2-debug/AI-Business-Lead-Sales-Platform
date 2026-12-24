@@ -123,7 +123,8 @@ jobs:
 
       - name: Smoke-test worker production start
         run: |
-          timeout 30 npm run start -w apps/worker > worker-start.log 2>&1 || true
+          # The worker logger is silent under NODE_ENV=test, so boot it in development mode.
+          NODE_ENV=development timeout 30 npm run start -w apps/worker > worker-start.log 2>&1 || true
           if ! grep -q "LeadMate Worker is running" worker-start.log; then
             cat worker-start.log
             exit 1
