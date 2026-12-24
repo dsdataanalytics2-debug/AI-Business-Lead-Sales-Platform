@@ -304,78 +304,54 @@ export class DemoWebsiteService {
     const provider = providerOverride ?? getDemoWebsiteProvider(providerType);
 
     // 4. Upsert or update record to CREATING state (inside DB transaction)
-    const txResult = await prisma.$transaction(async (tx) => {
-      if (existing) {
-        const updated = await tx.demoWebsite.update({
-          where: { id: existing.id },
-          data: {
-            status: DemoWebsiteStatus.CREATING,
-            lastErrorCode: null,
-            lastErrorMessageSafe: null
-          },
-          include: {
-            requestedByUser: {
-              select: {
-                id: true,
-                name: true,
-                email: true
-              }
-            }
-          }
-        });
-        return { demoRecord: updated, isCreationOwner: true };
-      } else {
-        try {
-          const created = await tx.demoWebsite.create({
+    const includeRequester = {
+      requestedByUser: { select: { id: true, name: true, email: true } }
+    } as const;
+
+    const claimDemoRecord = () =>
+      prisma.$transaction(async (tx) => {
+        if (existing) {
+          const updated = await tx.demoWebsite.update({
+            where: { id: existing.id },
             data: {
-              organizationId: ctx.organizationId,
-              leadId: lead.id,
-              requestedByUserId: ctx.userId,
-              provider: providerType,
-              status: DemoWebsiteStatus.CREATING
+              status: DemoWebsiteStatus.CREATING,
+              lastErrorCode: null,
+              lastErrorMessageSafe: null
             },
-            include: {
-              requestedByUser: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true
-                }
-              }
-            }
+            include: includeRequester
           });
-          return { demoRecord: created, isCreationOwner: true };
-        } catch (err: unknown) {
-          // Handle concurrent creation race (unique constraint violation P2002)
-          if (
-            err &&
-            typeof err === 'object' &&
-            'code' in err &&
-            (err as { code: string }).code === 'P2002'
-          ) {
-            const concurrentRecord = await tx.demoWebsite.findUniqueOrThrow({
-              where: {
-                leadId_organizationId: {
-                  leadId: lead.id,
-                  organizationId: ctx.organizationId
-                }
-              },
-              include: {
-                requestedByUser: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true
-                  }
-                }
-              }
-            });
-            return { demoRecord: concurrentRecord, isCreationOwner: false };
-          }
-          throw err;
+          return { demoRecord: updated, isCreationOwner: true };
         }
+        const created = await tx.demoWebsite.create({
+          data: {
+            organizationId: ctx.organizationId,
+            leadId: lead.id,
+            requestedByUserId: ctx.userId,
+            provider: providerType,
+            status: DemoWebsiteStatus.CREATING
+          },
+          include: includeRequester
+        });
+        return { demoRecord: created, isCreationOwner: true };
+      });
+
+    let txResult: Awaited<ReturnType<typeof claimDemoRecord>>;
+    try {
+      txResult = await claimDemoRecord();
+    } catch (err: unknown) {
+      // Concurrent creation race: the other request created the row first.
+      // A unique violation (P2002) aborts the Postgres transaction, so the
+      // winner's row is read after the transaction, not inside it.
+      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'P2002') {
+        const concurrentRecord = await prisma.demoWebsite.findUniqueOrThrow({
+          where: { leadId_organizationId: { leadId: lead.id, organizationId: ctx.organizationId } },
+          include: includeRequester
+        });
+        txResult = { demoRecord: concurrentRecord, isCreationOwner: false };
+      } else {
+        throw err;
       }
-    });
+    }
 
     // If another concurrent request won the initial creation race, return existing state immediately
     // to prevent duplicate provider site creation.
