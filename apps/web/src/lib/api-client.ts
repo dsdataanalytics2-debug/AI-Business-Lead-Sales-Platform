@@ -128,7 +128,8 @@ export interface LeadListResponse {
   };
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+/** Shared by feature clients such as demo-library-api. */
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = `${getApiBaseUrl()}${path}`;
 
   const headers = new Headers(options.headers || {});

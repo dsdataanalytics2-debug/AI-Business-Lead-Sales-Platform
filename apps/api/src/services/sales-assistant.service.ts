@@ -32,7 +32,8 @@ import {
   type NormalizedSalesAssistantInput,
   type NormalizedLeadContext
 } from '@leadmate/ai';
-import { NotFoundError, ConflictError } from '../lib/errors.js';
+import { appendDemoLinkToDraft } from '@leadmate/core';
+import { NotFoundError, ConflictError, ValidationError } from '../lib/errors.js';
 import { suppressionService } from './suppression.service.js';
 
 export interface SalesAssistantRequestContext {
@@ -230,6 +231,17 @@ export class SalesAssistantService {
     // Hard rule 2.1.2: no drafts for suppressed contacts.
     await suppressionService.assertLeadNotSuppressed(lead.id, organizationId, 'draft generation');
 
+    // Optional Demo Library link: only an active demo of this organization (no free-form URLs).
+    const demo = input.demoLibraryItemId
+      ? await prisma.demoLibraryItem.findFirst({
+          where: { id: input.demoLibraryItemId, organizationId, status: 'ACTIVE' },
+          select: { id: true, title: true, demoUrl: true }
+        })
+      : null;
+    if (input.demoLibraryItemId && !demo) {
+      throw new ValidationError('The selected demo was not found or is archived');
+    }
+
     // 2. Safe normalized lead context
     const leadContext = buildNormalizedLeadContext(lead);
 
@@ -255,7 +267,10 @@ export class SalesAssistantService {
     const generated = await provider.generateDraft(normalizedInput);
 
     // 5. Guaranteed contract validation
-    const validatedDraft = generatedSalesAssistantDraftSchema.parse(generated);
+    const providerDraft = generatedSalesAssistantDraftSchema.parse(generated);
+
+    // 5b. Add the demo link to the body (still a DRAFT that needs human approval), then validate again
+    const validatedDraft = demo ? this.withDemoLink(providerDraft, demo) : providerDraft;
 
     // 6. Atomic persistence + AuditLog in a short transaction
     return prisma.$transaction(async (tx) => {
@@ -304,13 +319,30 @@ export class SalesAssistantService {
             language: created.language,
             tone: created.tone,
             warningsCount: created.warnings.length,
-            warnings: created.warnings
+            warnings: created.warnings,
+            ...(demo ? { demoLibraryItemId: demo.id } : {})
           }
         }
       });
 
       return mapToDraftSummary(created as unknown as RawDraftRecord);
     });
+  }
+
+  private withDemoLink(
+    draft: ReturnType<typeof generatedSalesAssistantDraftSchema.parse>,
+    demo: { title: string; demoUrl: string }
+  ): ReturnType<typeof generatedSalesAssistantDraftSchema.parse> {
+    const link = { title: demo.title, url: demo.demoUrl };
+    const withLink =
+      draft.type === SalesAssistantDraftType.EMAIL
+        ? { ...draft, body: appendDemoLinkToDraft(draft.body, link, draft.language) }
+        : { ...draft, content: appendDemoLinkToDraft(draft.content, link, draft.language) };
+    const checked = generatedSalesAssistantDraftSchema.safeParse(withLink);
+    if (!checked.success) {
+      throw new ValidationError('The draft is too long to add the demo link; shorten the demo title or choose another demo');
+    }
+    return checked.data;
   }
 
   /**

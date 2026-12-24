@@ -13,7 +13,9 @@ import {
   ShieldAlert,
   User,
   History,
-  FileText
+  FileText,
+  Paperclip,
+  X
 } from 'lucide-react';
 import {
   SalesAssistantDraftType,
@@ -26,6 +28,7 @@ import {
 } from '@leadmate/shared';
 import { apiClient } from '@/lib/api-client';
 import { formatDate } from '@/lib/format-date';
+import { ATTACH_DEMO_EVENT, type AttachDemoDetail } from '@/components/leads/matching-demos-card';
 import {
   SALES_ASSISTANT_APPROVAL_NOTICE,
   SALES_ASSISTANT_UNVERIFIED_WHATSAPP_NOTICE,
@@ -101,6 +104,17 @@ export function SalesAssistantCard({
   const [tone, setTone] = useState<SalesAssistantTone>(SalesAssistantTone.PROFESSIONAL);
   const [objective, setObjective] = useState<string>('');
   const [customInstruction, setCustomInstruction] = useState<string>('');
+  // Demo Library link to add to the next draft (picked in the "Demos for this customer" card)
+  const [attachedDemo, setAttachedDemo] = useState<AttachDemoDetail | null>(null);
+
+  useEffect(() => {
+    const onAttach = (event: Event) => {
+      const detail = (event as CustomEvent<AttachDemoDetail>).detail;
+      if (detail?.id) setAttachedDemo(detail);
+    };
+    window.addEventListener(ATTACH_DEMO_EVENT, onAttach);
+    return () => window.removeEventListener(ATTACH_DEMO_EVENT, onAttach);
+  }, []);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef<boolean>(true);
@@ -225,7 +239,8 @@ export function SalesAssistantCard({
       language,
       tone,
       objective: objective.trim() ? objective.trim() : undefined,
-      customInstruction: customInstruction.trim() ? customInstruction.trim() : undefined
+      customInstruction: customInstruction.trim() ? customInstruction.trim() : undefined,
+      demoLibraryItemId: attachedDemo?.id
     };
 
     try {
@@ -235,6 +250,7 @@ export function SalesAssistantCard({
         setSelectedDraft(created);
         setObjective('');
         setCustomInstruction('');
+        setAttachedDemo(null);
         showTemporaryFeedback('success', 'Draft generated successfully. Human approval required.');
         if (onDraftCreated) {
           onDraftCreated(created);
@@ -516,6 +532,26 @@ export function SalesAssistantCard({
               className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
           </div>
+
+          {attachedDemo && (
+            <div
+              id="sales-assistant-attached-demo"
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-indigo-950/40 border border-indigo-800/60 text-xs text-indigo-200"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Demo link added to this draft: {attachedDemo.title}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAttachedDemo(null)}
+                className="text-indigo-300 hover:text-white"
+                aria-label="Remove demo from draft"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center justify-end">
             <button

@@ -278,6 +278,7 @@ model Organization {
   buyerInteractions      BuyerInteraction[]
   suppressionRecords     SuppressionRecord[]
   conversionEvents       ConversionEvent[]
+  demoLibraryItems       DemoLibraryItem[]
 
   @@map("organizations")
 
@@ -310,6 +311,7 @@ model User {
   requestedOutreachDeliveries OutreachDelivery[]   @relation("OutreachDeliveryRequestedBy")
   businessSearchSessions     BusinessSearchSession[]
   createdProducts            Product[]             @relation("ProductCreatedBy")
+  createdDemoLibraryItems    DemoLibraryItem[]     @relation("DemoLibraryItemCreatedBy")
   createdSalesMissions       SalesMission[]        @relation("SalesMissionCreatedBy")
   approvedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftApprovedBy")
   rejectedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftRejectedBy")
@@ -945,6 +947,7 @@ model Product {
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdByUser User?          @relation("ProductCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   salesMissions SalesMission[]
+  demoLibraryItems DemoLibraryItem[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1139,4 +1142,31 @@ model ConversionEvent {
   @@unique([id, organizationId])
   @@index([organizationId, salesMissionBuyerId, createdAt])
   @@map("conversion_events")
+}
+
+/// Demo Library: ready-made demo links (StoreMate CRM and the company's own products)
+/// shown to customers by need. Links only: nothing here is sent automatically.
+model DemoLibraryItem {
+  id              String   @id @default(uuid())
+  organizationId  String   @map("organization_id")
+  productId       String?  @map("product_id")
+  createdByUserId String?  @map("created_by_user_id")
+  title           String
+  description     String?
+  demoUrl         String   @map("demo_url")
+  mediaUrl        String?  @map("media_url")
+  industries      String[] @default([])
+  language        String   @default("en")
+  status          String   @default("ACTIVE")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product       Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdByUser User?        @relation("DemoLibraryItemCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, sortOrder])
+  @@index([organizationId, productId])
+  @@map("demo_library_items")
 }

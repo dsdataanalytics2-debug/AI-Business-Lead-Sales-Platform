@@ -186,7 +186,9 @@ export const generateSalesAssistantDraftRequestSchema = z
     customInstruction: optionalBoundedText(
       SALES_ASSISTANT_LIMITS.CUSTOM_INSTRUCTION_MAX,
       'Custom instruction'
-    )
+    ),
+    /** An active Demo Library item of the same organization; its link is added to the draft body. */
+    demoLibraryItemId: z.string().uuid('Invalid demo').optional()
   })
   .strict();
 
