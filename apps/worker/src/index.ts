@@ -78,8 +78,10 @@ async function startWorker() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-// Start worker only when executed directly as main script
-const isMain = process.argv[1] && process.argv[1].endsWith('index.ts');
+// Start worker only when executed directly as the entry script (src/index.ts via tsx,
+// or a compiled dist/index.js) — not when imported by tests or other modules.
+const entryScript = process.argv[1] ?? '';
+const isMain = /[\\/](src|dist)[\\/]index\.(ts|js)$/.test(entryScript);
 if (isMain) {
   startWorker().catch((err) => {
     logger.fatal({ error: err.message }, 'Failed to start LeadMate Worker');

@@ -107,3 +107,23 @@ jobs:
 
       - name: Build web application
         run: npm run build -w apps/web
+
+      # Boots the API and worker with their real `npm start` commands so a broken
+      # production start (e.g. unloadable workspace packages) fails CI.
+      - name: Smoke-test API production start
+        run: |
+          PORT=4100 npm run start -w apps/api > api-start.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:4100/health; then exit 0; fi
+            sleep 1
+          done
+          cat api-start.log
+          exit 1
+
+      - name: Smoke-test worker production start
+        run: |
+          timeout 30 npm run start -w apps/worker > worker-start.log 2>&1 || true
+          if ! grep -q "LeadMate Worker is running" worker-start.log; then
+            cat worker-start.log
+            exit 1
+          fi

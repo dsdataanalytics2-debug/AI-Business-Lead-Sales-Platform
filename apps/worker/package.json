@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node ../../node_modules/tsx/dist/cli.mjs watch src/index.ts",
     "build": "node ../../node_modules/typescript/bin/tsc",
-    "start": "node dist/index.js",
+    "start": "node ../../node_modules/tsx/dist/cli.mjs src/index.ts",
     "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit",
     "test": "node ../../node_modules/vitest/vitest.mjs run"
   },
@@ -18,11 +18,11 @@
     "dotenv": "^16.4.7",
     "ioredis": "^5.5.0",
     "pino": "^9.6.0",
+    "tsx": "^4.19.3",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.7"
   }
