@@ -3,6 +3,8 @@
  *
  * Exposes:
  * - GET /api/v1/leads
+ * - POST /api/v1/leads (manual add)
+ * - POST /api/v1/leads/import (CSV import)
  * - GET /api/v1/leads/:id
  * - PATCH /api/v1/leads/:id
  * - POST /api/v1/leads/:id/contacts
@@ -31,6 +33,22 @@ leadRouter.get(
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
   leadController.listLeads
+);
+
+// POST /api/v1/leads -> Add one business from the owner's own contacts
+leadRouter.post(
+  '/',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  leadController.createLead
+);
+
+// POST /api/v1/leads/import -> Import the owner's own CSV contact list
+leadRouter.post(
+  '/import',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  leadController.importLeads
 );
 
 // GET /api/v1/leads/:id/analysis -> Get lead online presence analysis

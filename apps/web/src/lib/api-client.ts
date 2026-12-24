@@ -954,6 +954,10 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(input)
     }),
+  createLead: (input: Record<string, unknown>): Promise<{ data: { leadId: string } }> =>
+    dataEnvelope('/leads', { method: 'POST', body: JSON.stringify(input) }),
+  importLeads: (input: Record<string, unknown>): Promise<{ data: import('@leadmate/shared').LeadImportReport }> =>
+    dataEnvelope('/leads/import', { method: 'POST', body: JSON.stringify(input) }),
   saveBuyerToCrm: (missionId: string, buyerId: string): Promise<{ data: { leadId: string; action: string; emailsAdded: number } }> =>
     dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/save-to-crm`, {
       method: 'POST'

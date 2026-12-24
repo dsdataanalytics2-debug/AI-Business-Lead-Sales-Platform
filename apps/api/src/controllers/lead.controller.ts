@@ -15,11 +15,50 @@ import {
   manualContactRequestSchema,
   leadAssignmentRequestSchema,
   crmStageUpdateRequestSchema,
-  crmNoteRequestSchema
+  crmNoteRequestSchema,
+  leadCreateRequestSchema,
+  leadImportRequestSchema
 } from '@leadmate/shared';
 import { leadService } from '../services/lead.service.js';
+import { leadImportService } from '../services/lead-import.service.js';
 
 export class LeadController {
+  /**
+   * POST /api/v1/leads
+   */
+  async createLead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const input = leadCreateRequestSchema.parse(req.body);
+      const result = await leadImportService.createLead(input, {
+        organizationId: req.user!.organizationId,
+        userId: req.user!.id,
+        role: req.user!.role,
+        correlationId: String(req.id || 'unknown')
+      });
+      res.status(201).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/v1/leads/import
+   */
+  async importLeads(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const input = leadImportRequestSchema.parse(req.body);
+      const report = await leadImportService.importLeads(input, {
+        organizationId: req.user!.organizationId,
+        userId: req.user!.id,
+        role: req.user!.role,
+        correlationId: String(req.id || 'unknown')
+      });
+      res.status(input.dryRun ? 200 : 201).json({ data: report });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /**
    * PATCH /api/v1/leads/:id/assignment
    */
