@@ -41,6 +41,7 @@ import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
 import { salesAssistantService } from '../services/sales-assistant.service.js';
 import { resetSalesAssistantRateLimiter } from '../middleware/rate-limiter.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M5 Step 4: AI Sales Assistant API, RBAC & Service Integration', () => {
   const ORG_A_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -92,6 +93,8 @@ describe('M5 Step 4: AI Sales Assistant API, RBAC & Service Integration', () => 
     await prisma.leadContact.deleteMany({});
     await prisma.lead.deleteMany({});
     await prisma.session.deleteMany({});
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({});
   }

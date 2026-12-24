@@ -45,6 +45,7 @@ import { ErrorCodes } from '@leadmate/shared';
 import { app } from '../app.js';
 import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
   const ORG_A_ID = '33333333-3333-3333-3333-333333333301';
@@ -227,6 +228,8 @@ describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
 
   afterAll(async () => {
     await cleanupDatabase();
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({
       where: { id: { in: [ORG_A_ID, ORG_B_ID] } }

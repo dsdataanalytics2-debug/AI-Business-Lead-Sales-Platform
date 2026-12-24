@@ -35,6 +35,7 @@ import {
   calculateDemoExpiresAt
 } from '../services/demo-website.service.js';
 import { MockDemoWebsiteProvider } from '@leadmate/storemate';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M4 Step 6: Comprehensive Demo Website E2E & Security Hardening', () => {
   const ORG_A_ID = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
@@ -244,6 +245,8 @@ describe('M4 Step 6: Comprehensive Demo Website E2E & Security Hardening', () =>
 
   afterAll(async () => {
     await cleanupDatabase();
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({
       where: { id: { in: [ORG_A_ID, ORG_B_ID] } }

@@ -6,6 +6,7 @@ import { createApp } from '../app.js';
 import { hashPassword } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
 import { SalesMissionGoal, SalesMissionStatus } from '@leadmate/shared';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('Production Hardening: RBAC Approval & Rejection Gate', () => {
   const app = createApp();
@@ -118,6 +119,10 @@ describe('Production Hardening: RBAC Approval & Rejection Gate', () => {
   });
 
   afterAll(async () => {
+    if (org) {
+      await deleteUserDependentRows(prisma, org.id);
+      await prisma.organization.deleteMany({ where: { id: org.id } });
+    }
     await prisma.$disconnect();
   });
 
