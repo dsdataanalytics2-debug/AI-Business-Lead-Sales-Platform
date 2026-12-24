@@ -58,6 +58,18 @@ export const USER_AGENT = 'LeadMateBot/1.0';
 export const MAX_BODY_BYTES = 100 * 1024; // 100 KB (102,400 bytes)
 export const TOTAL_TIMEOUT_MS = 5000; // 5000ms wall-clock budget
 export const MAX_REDIRECTS = 3;
+/** Body budget when the caller asks for the full HTML (contact extraction). */
+export const CONTACT_MAX_BODY_BYTES = 256 * 1024;
+
+export interface AnalyzeOptions {
+  /**
+   * Read the page body past </head> and return it as `html` (bounded by
+   * maxBodyBytes). Default false: metadata-only analysis stops at </head>.
+   */
+  includeHtml?: boolean;
+  /** Body cap for includeHtml reads; clamped to CONTACT_MAX_BODY_BYTES. */
+  maxBodyBytes?: number;
+}
 
 export interface WebsiteAnalysisResult {
   websiteUrl: string | null;
@@ -69,6 +81,8 @@ export interface WebsiteAnalysisResult {
   responseTimeMs: number | null;
   pageTitle: string | null;
   metaDescription: string | null;
+  /** Raw HTML of the final page; only set when AnalyzeOptions.includeHtml is true. */
+  html?: string | null;
 }
 
 export type RequestTransportFn = (
@@ -174,7 +188,7 @@ export class WebsiteAnalyzer {
   /**
    * Performs an SSRF-safe, bounded analysis of a target website URL.
    */
-  async analyze(rawUrl?: string | null): Promise<WebsiteAnalysisResult> {
+  async analyze(rawUrl?: string | null, options: AnalyzeOptions = {}): Promise<WebsiteAnalysisResult> {
     const startTime = this.now();
     const deadline = startTime + TOTAL_TIMEOUT_MS;
 
@@ -298,7 +312,8 @@ export class WebsiteAnalyzer {
       const hopResult = await this.executePinnedRequest(
         currentUrl,
         resolvedTarget,
-        hopRemainingTime
+        hopRemainingTime,
+        options
       );
 
       // Check timeout or network error during hop
@@ -473,7 +488,8 @@ export class WebsiteAnalyzer {
         finalUrl,
         responseTimeMs,
         pageTitle,
-        metaDescription
+        metaDescription,
+        ...(options.includeHtml ? { html: hopResult.body } : {})
       };
     }
   }
@@ -484,7 +500,8 @@ export class WebsiteAnalyzer {
   private executePinnedRequest(
     targetUrl: URL,
     resolved: ResolvedTarget,
-    timeoutMs: number
+    timeoutMs: number,
+    readOptions: AnalyzeOptions = {}
   ): Promise<{
     status: 'SUCCESS' | 'TIMEOUT' | 'NETWORK_ERROR';
     statusCode: number | null;
@@ -575,14 +592,18 @@ export class WebsiteAnalyzer {
 
           let body = '';
           let bytesRead = 0;
+          const stopAtHead = !readOptions.includeHtml;
+          const byteBudget = readOptions.includeHtml
+            ? Math.min(readOptions.maxBodyBytes ?? CONTACT_MAX_BODY_BYTES, CONTACT_MAX_BODY_BYTES)
+            : MAX_BODY_BYTES;
 
           res.on('data', (chunk: Buffer | string) => {
             const str = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
             bytesRead += Buffer.byteLength(chunk);
             body += str;
 
-            // Early abort if </head> or <body encountered or byte budget exhausted
-            if (/(<\/head>|<body\b)/i.test(body) || bytesRead >= MAX_BODY_BYTES) {
+            // Early abort at </head> (metadata mode) or when the byte budget is spent
+            if ((stopAtHead && /(<\/head>|<body\b)/i.test(body)) || bytesRead >= byteBudget) {
               res.destroy(); // Stop receiving data
               finish({
                 status: 'SUCCESS',

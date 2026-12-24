@@ -290,11 +290,8 @@ export default function SalesMissionDetailPage() {
   const handleSaveToCrm = async (buyer: SalesMissionBuyerDto) => {
     setSavingLeadId(buyer.id);
     try {
-      // Save lead using business search save lead endpoint
-      await apiClient.businessSearch.saveLead({
-        externalId: buyer.externalBusinessId,
-        provider: buyer.provider
-      });
+      // Saves the lead server-side, copies website-found emails and marks the buyer saved.
+      await apiClient.saveBuyerToCrm(missionId, buyer.id);
 
       // Optimistically update buyer status locally
       if (mission) {

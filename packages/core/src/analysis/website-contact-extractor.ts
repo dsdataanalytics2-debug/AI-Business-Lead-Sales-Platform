@@ -15,7 +15,8 @@
  * - PHONE != WHATSAPP: General phones are NEVER marked as WhatsApp.
  *   WhatsApp requires explicit wa.me / whatsapp.com links or labeled WhatsApp action.
  * - Provenance: Every extracted contact retains source URL, observed timestamp, and confidence rating.
- * - Resource Caps: Strict 100 KB payload limit, max 3 redirects, and wall-clock timeout.
+ * - Resource Caps: 256 KB per page, homepage plus at most 2 same-site contact /
+ *   imprint pages, max 3 redirects and a wall-clock timeout per page.
  * - Zero Scraping of Private Profiles, zero CAPTCHA bypass, zero login bypass.
  */
 
@@ -42,6 +43,8 @@ export interface WebsiteContactExtractionOptions {
   httpsRequest?: RequestTransportFn;
   customFetcher?: (url: string) => Promise<{ html: string; status: number } | null>;
   now?: () => Date;
+  /** Same-site contact / imprint pages to read after the homepage (default 2, max 3). */
+  maxContactPages?: number;
 }
 
 export interface WebsiteContactExtractionResult {
@@ -67,6 +70,135 @@ const CONTACT_PAGE_REGEX = /href\s*=\s*["']([^"']*(?:contact|about|reach-us|get-
 // Asset filter for emails
 const ASSET_EXTENSIONS = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff|woff2|ttf|eot|ico|pdf|zip)$/i;
 
+/** Domains that appear in site code or templates, never a real business inbox. */
+const PLACEHOLDER_EMAIL_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'domain.com',
+  'email.com',
+  'yourdomain.com',
+  'yoursite.com',
+  'mysite.com',
+  'sentry.io',
+  'sentry-next.wixpress.com',
+  'wixpress.com',
+  'sentry.wixpress.com'
+]);
+
+function isPlaceholderEmail(email: string): boolean {
+  const domain = email.split('@')[1] ?? '';
+  const isPlaceholderDomain = [...PLACEHOLDER_EMAIL_DOMAINS].some((d) => domain === d || domain.endsWith(`.${d}`));
+  return isPlaceholderDomain || /^(?:name|user|your|yourname|you)@/.test(email);
+}
+
+/** Strips punctuation the body regex tends to swallow (`info@x.com.`). */
+function trimEmailCandidate(raw: string): string {
+  return raw.trim().replace(/^[.\-]+|[.\-]+$/g, '').toLowerCase();
+}
+
+/** Decodes a Cloudflare email-protection hex string (first byte is the XOR key). */
+export function decodeCloudflareEmail(hex: string): string | null {
+  if (!/^[0-9a-f]{4,}$/i.test(hex) || hex.length % 2 !== 0) return null;
+  const key = parseInt(hex.slice(0, 2), 16);
+  let out = '';
+  for (let i = 2; i < hex.length; i += 2) {
+    out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
+  }
+  return out.includes('@') ? out : null;
+}
+
+/**
+ * Reverses common, publicly visible email obfuscation so the regexes can see
+ * the address: HTML entities for @ and ., Cloudflare data-cfemail, and
+ * `name [at] domain [dot] com` style text. It never guesses addresses.
+ */
+export function deobfuscateEmailText(html: string): string {
+  let text = html.replace(/data-cfemail\s*=\s*["']([0-9a-fA-F]+)["']/g, (match, hex: string) => {
+    const decoded = decodeCloudflareEmail(hex);
+    return decoded ? `${match} ${decoded} ` : match;
+  });
+  text = text
+    .replace(/&#0*64;|&#x0*40;|&commat;/gi, '@')
+    .replace(/&#0*46;|&#x0*2e;|&period;/gi, '.');
+  text = text
+    .replace(/\s*[\[\(\{]\s*(?:at|AT|@)\s*[\]\)\}]\s*/g, '@')
+    .replace(/\s*[\[\(\{]\s*(?:dot|DOT|\.)\s*[\]\)\}]\s*/g, '.');
+  return text;
+}
+
+/** Path words that mark contact / imprint pages, most useful first. */
+const CONTACT_PAGE_KEYWORDS: readonly string[] = [
+  'impressum',
+  'imprint',
+  'mentions-legales',
+  'legal-notice',
+  'kontakt',
+  'contact',
+  'contacto',
+  'contatti',
+  'contato',
+  'reach-us',
+  'get-in-touch',
+  'ueber-uns',
+  'uber-uns',
+  'about',
+  'chi-siamo',
+  'qui-sommes-nous'
+];
+
+function sameSite(a: URL, b: URL): boolean {
+  const strip = (h: string) => h.toLowerCase().replace(/^www\./, '');
+  return strip(a.hostname) === strip(b.hostname);
+}
+
+/**
+ * Finds same-site contact / imprint page links in a page, ranked by
+ * CONTACT_PAGE_KEYWORDS order. Off-site links are ignored.
+ */
+export function findContactPageLinks(html: string, baseUrl: string, max = 2): string[] {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    return [];
+  }
+
+  const ranked: Array<{ url: string; rank: number }> = [];
+  // Dedupe ignoring a leading www. so https://www.x/kontakt and https://x/kontakt count once.
+  const pageKey = (u: URL) => `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  const seen = new Set<string>([pageKey(base)]);
+  const hrefRegex = /href\s*=\s*["']([^"']+)["']/gi;
+  let match: RegExpExecArray | null;
+  while ((match = hrefRegex.exec(html)) !== null) {
+    let target: URL;
+    try {
+      target = new URL(match[1].trim(), base);
+    } catch {
+      continue;
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') continue;
+    if (!sameSite(base, target)) continue;
+    let path = target.pathname.toLowerCase();
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // keep the encoded path
+    }
+    const rank = CONTACT_PAGE_KEYWORDS.findIndex((k) => path.includes(k));
+    if (rank < 0) continue;
+    target.hash = '';
+    if (seen.has(pageKey(target))) continue;
+    seen.add(pageKey(target));
+    ranked.push({ url: target.href, rank });
+  }
+
+  return ranked
+    .sort((x, y) => x.rank - y.rank)
+    .slice(0, Math.max(0, max))
+    .map((r) => r.url);
+}
+
 /**
  * Extracts public contact information from raw HTML content.
  */
@@ -80,6 +212,12 @@ export function extractContactsFromHtml(
   const seenValues = new Set<string>();
 
   const observedAt = now.toISOString();
+
+  // Shared /g regexes keep lastIndex between calls (a `break` leaves it mid-string).
+  for (const re of [WA_LINK_REGEX, TEL_LINK_REGEX, MAILTO_LINK_REGEX, FB_LINK_REGEX, IG_LINK_REGEX, CONTACT_PAGE_REGEX]) {
+    re.lastIndex = 0;
+  }
+  html = deobfuscateEmailText(html);
 
   // 1. Explicit WhatsApp Links (wa.me / whatsapp.com)
   let hasExplicitWhatsApp = false;
@@ -116,7 +254,14 @@ export function extractContactsFromHtml(
   // 2. Explicit mailto: links
   let mailtoMatch: RegExpExecArray | null;
   while ((mailtoMatch = MAILTO_LINK_REGEX.exec(html)) !== null) {
-    const email = mailtoMatch[1].trim().toLowerCase();
+    let mailtoValue = mailtoMatch[1];
+    try {
+      mailtoValue = decodeURIComponent(mailtoValue);
+    } catch {
+      // keep the raw value when it is not valid percent-encoding
+    }
+    const email = trimEmailCandidate(mailtoValue);
+    if (isPlaceholderEmail(email)) continue;
     const norm = normalizeEmail(email);
     if (norm.isValid && norm.normalizedValue && !seenValues.has(`email:${norm.normalizedValue}`)) {
       seenValues.add(`email:${norm.normalizedValue}`);
@@ -153,8 +298,8 @@ export function extractContactsFromHtml(
   // 4. Body Email Regex (fallback if not in mailto)
   const bodyEmails = html.match(EMAIL_REGEX) || [];
   for (const rawEmail of bodyEmails) {
-    const email = rawEmail.trim().toLowerCase();
-    if (ASSET_EXTENSIONS.test(email)) continue;
+    const email = trimEmailCandidate(rawEmail);
+    if (ASSET_EXTENSIONS.test(email) || isPlaceholderEmail(email)) continue;
     const norm = normalizeEmail(email);
     if (norm.isValid && norm.normalizedValue && !seenValues.has(`email:${norm.normalizedValue}`)) {
       seenValues.add(`email:${norm.normalizedValue}`);
@@ -312,72 +457,91 @@ export async function inspectWebsiteContacts(
     }
   }
 
-  // 3. Fetch HTML safely using custom fetcher or websiteAnalyzer
-  let htmlContent = '';
-  if (options.customFetcher) {
-    try {
-      const res = await options.customFetcher(targetUrlObj.toString());
-      if (res && res.html) {
-        htmlContent = res.html;
-      }
-    } catch (err: any) {
-      return {
-        url: targetUrlObj.toString(),
-        isSsrfBlocked: false,
-        contacts: [],
-        evidences: [],
-        hasExplicitWhatsApp: false,
-        error: err.message || 'Failed to fetch website'
-      };
-    }
-  } else {
-    try {
-      // Use core websiteAnalyzer with SSRF transport
-      const analyzer = new WebsiteAnalyzer({
+  // 3. Fetch the homepage, then up to N same-site contact / imprint pages.
+  const homeUrl = targetUrlObj.toString();
+  const maxContactPages = Math.min(Math.max(options.maxContactPages ?? 2, 0), 3);
+  const analyzer = options.customFetcher
+    ? null
+    : new WebsiteAnalyzer({
         dnsLookup: options.dnsLookup,
         httpRequest: options.httpRequest,
         httpsRequest: options.httpsRequest
       });
-      const analysis = await analyzer.analyze(targetUrlObj.toString());
 
-      if (analysis.websiteStatus === 'BLOCKED_SSRF') {
-        return {
-          url: targetUrlObj.toString(),
-          isSsrfBlocked: true,
-          ssrfReason: 'Host resolved to private/restricted address',
-          contacts: [],
-          evidences: [],
-          hasExplicitWhatsApp: false,
-          error: 'SSRF blocked: Private or restricted IP'
-        };
-      }
+  const fetchPage = async (url: string): Promise<{ html: string; finalUrl: string; ssrfBlocked: boolean }> => {
+    if (options.customFetcher) {
+      const res = await options.customFetcher(url);
+      return { html: res?.html ?? '', finalUrl: url, ssrfBlocked: false };
+    }
+    const analysis = await analyzer!.analyze(url, { includeHtml: true });
+    if (analysis.websiteStatus === 'BLOCKED_SSRF') {
+      return { html: '', finalUrl: url, ssrfBlocked: true };
+    }
+    return { html: analysis.html ?? '', finalUrl: analysis.finalUrl ?? url, ssrfBlocked: false };
+  };
 
-      // If website analysis succeeded or reached, we can extract from page
-      // If no custom fetcher was provided and analyzer completed, we extract metadata
-      htmlContent = [
-        analysis.pageTitle ? `<title>${analysis.pageTitle}</title>` : '',
-        analysis.metaDescription ? `<meta name="description" content="${analysis.metaDescription}">` : ''
-      ].join(' ');
-    } catch (err: any) {
-      return {
-        url: targetUrlObj.toString(),
-        isSsrfBlocked: false,
-        contacts: [],
-        evidences: [],
-        hasExplicitWhatsApp: false,
-        error: err.message || 'Inspection error'
-      };
+  let home: { html: string; finalUrl: string; ssrfBlocked: boolean };
+  try {
+    home = await fetchPage(homeUrl);
+  } catch (err: any) {
+    return {
+      url: homeUrl,
+      isSsrfBlocked: false,
+      contacts: [],
+      evidences: [],
+      hasExplicitWhatsApp: false,
+      error: err?.message || 'Failed to fetch website'
+    };
+  }
+
+  if (home.ssrfBlocked) {
+    return {
+      url: homeUrl,
+      isSsrfBlocked: true,
+      ssrfReason: 'Host resolved to private/restricted address',
+      contacts: [],
+      evidences: [],
+      hasExplicitWhatsApp: false,
+      error: 'SSRF blocked: Private or restricted IP'
+    };
+  }
+
+  // 4. Extract from each page; every contact keeps the URL of the page it was on.
+  const contacts: EnrichedContact[] = [];
+  const evidences: SourceEvidence[] = [];
+  const seen = new Set<string>();
+  let hasExplicitWhatsApp = false;
+
+  const absorb = (html: string, pageUrl: string) => {
+    if (!html) return;
+    const extracted = extractContactsFromHtml(html, pageUrl, now);
+    hasExplicitWhatsApp = hasExplicitWhatsApp || extracted.hasExplicitWhatsApp;
+    for (const contact of extracted.contacts) {
+      const key = `${contact.type}:${contact.value}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      contacts.push(contact);
+    }
+    evidences.push(...extracted.evidences);
+  };
+
+  absorb(home.html, homeUrl);
+
+  const contactPages = findContactPageLinks(home.html, home.finalUrl, maxContactPages);
+  for (const pageUrl of contactPages) {
+    try {
+      const page = await fetchPage(pageUrl);
+      if (!page.ssrfBlocked) absorb(page.html, pageUrl);
+    } catch {
+      // A failing contact page never fails the whole inspection.
     }
   }
 
-  // 4. Extract contacts from HTML content
-  const extracted = extractContactsFromHtml(htmlContent, targetUrlObj.toString(), now);
-
   return {
-    url: targetUrlObj.toString(),
+    url: homeUrl,
     isSsrfBlocked: false,
-    contacts: extracted.contacts,
-    evidences: extracted.evidences,
-    hasExplicitWhatsApp: extracted.hasExplicitWhatsApp
+    contacts,
+    evidences,
+    hasExplicitWhatsApp
   };
 }

@@ -186,6 +186,14 @@ salesMissionRouter.post(
   outreachGovernanceController.transitionConversionStage
 );
 
+// Save a buyer to the CRM (creates/merges the lead, keeps website-found emails)
+salesMissionRouter.post(
+  '/:missionId/buyers/:buyerId/save-to-crm',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  salesMissionController.saveBuyerToCrm
+);
+
 // Suppression (Do-Not-Contact)
 salesMissionRouter.post(
   '/:missionId/buyers/:buyerId/suppress',

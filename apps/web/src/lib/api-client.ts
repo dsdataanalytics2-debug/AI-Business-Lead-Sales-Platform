@@ -954,6 +954,10 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(input)
     }),
+  saveBuyerToCrm: (missionId: string, buyerId: string): Promise<{ data: { leadId: string; action: string; emailsAdded: number } }> =>
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/save-to-crm`, {
+      method: 'POST'
+    }),
   suppressBuyer: (missionId: string, buyerId: string, input?: { reason?: string }): Promise<{ data: any }> =>
     dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/suppress`, {
       method: 'POST',
