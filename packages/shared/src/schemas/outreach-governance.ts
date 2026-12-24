@@ -192,7 +192,8 @@ export const conversionWonEvidenceSchema = z.object({
   currency: z.string().trim().min(1, 'currency is required').default('BDT'),
   closedAt: z.coerce.date().or(z.string().trim().min(1)),
   notes: z.string().trim().min(10, 'notes must be at least 10 characters explaining deal outcome'),
-  verifiedByUserId: z.string().trim().min(1, 'verifiedByUserId is required'),
+  /** Ignored if sent: the server records the authenticated user as the verifier. */
+  verifiedByUserId: z.string().trim().optional(),
   invoiceOrPoReference: z.string().trim().optional().nullable(),
   orderReference: z.string().trim().optional().nullable()
 });

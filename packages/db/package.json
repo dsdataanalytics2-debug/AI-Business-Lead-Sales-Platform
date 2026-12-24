@@ -21,6 +21,8 @@
     "db:validate": "npx prisma validate",
     "db:generate": "npx prisma generate",
     "db:migrate": "npx prisma migrate dev --name init_m0_foundation",
+    "db:migrate:deploy": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate deploy",
+    "db:migrate:status": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate status",
     "db:seed": "node ../../node_modules/tsx/dist/cli.mjs prisma/seed.ts"
   },
   "prisma": {

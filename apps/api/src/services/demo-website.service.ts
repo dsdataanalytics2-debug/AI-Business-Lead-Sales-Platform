@@ -30,11 +30,14 @@ import {
   type DemoWebsiteProviderClient
 } from '@leadmate/storemate';
 import { NotFoundError, ValidationError, ConflictError } from '../lib/errors.js';
+import { suppressionService } from './suppression.service.js';
 
 export interface DemoWebsiteRequestContext {
   organizationId: string;
   userId: string;
   correlationId?: string;
+  /** Caller role; SALES_EXECUTIVE listings are limited to assigned leads. */
+  role?: string;
 }
 
 const DEFAULT_TTL_DAYS = 14;
@@ -262,6 +265,9 @@ export class DemoWebsiteService {
     if (!lead) {
       throw new NotFoundError('Lead not found in organization');
     }
+
+    // Hard rule 2.1.2: no demos for suppressed contacts.
+    await suppressionService.assertLeadNotSuppressed(lead.id, ctx.organizationId, 'demo generation');
 
     // 3. Check for existing DemoWebsite record
     const existing = await prisma.demoWebsite.findUnique({
@@ -675,7 +681,10 @@ export class DemoWebsiteService {
     const { organizationId } = context;
 
     const demos = await prisma.demoWebsite.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(context.role === 'SALES_EXECUTIVE' ? { lead: { assignedUserId: context.userId } } : {})
+      },
       include: {
         lead: {
           select: {

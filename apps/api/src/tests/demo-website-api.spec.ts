@@ -203,6 +203,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
     const leadA1 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Prime Healthcare Dhaka',
         normalizedName: 'prime healthcare dhaka',
         category: 'Hospital & Clinic',
@@ -241,6 +243,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
     const leadA2 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Dhaka Hardware & Tools',
         normalizedName: 'dhaka hardware and tools',
         category: 'Hardware',
@@ -760,6 +764,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
       const auditLead = await prisma.lead.create({
         data: {
           organizationId: ORG_A_ID,
+          // The acting sales executive may only access assigned leads.
+          assignedUserId: repA1Id,
           name: 'Audit Demo Lead',
           normalizedName: 'audit demo lead',
           category: 'Retail',

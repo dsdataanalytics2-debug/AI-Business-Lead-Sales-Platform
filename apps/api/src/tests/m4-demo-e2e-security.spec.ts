@@ -218,6 +218,8 @@ describe('M4 Step 6: Comprehensive Demo Website E2E & Security Hardening', () =>
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: executiveAId,
         name: 'Apex Dental Care',
         normalizedName: 'apex dental care',
         category: 'Dental Clinic',

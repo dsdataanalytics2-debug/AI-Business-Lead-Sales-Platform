@@ -33,6 +33,7 @@ import {
   type NormalizedLeadContext
 } from '@leadmate/ai';
 import { NotFoundError, ConflictError } from '../lib/errors.js';
+import { suppressionService } from './suppression.service.js';
 
 export interface SalesAssistantRequestContext {
   organizationId: string;
@@ -225,6 +226,9 @@ export class SalesAssistantService {
     if (!lead) {
       throw new NotFoundError(`Lead with ID "${leadId}" not found`);
     }
+
+    // Hard rule 2.1.2: no drafts for suppressed contacts.
+    await suppressionService.assertLeadNotSuppressed(lead.id, organizationId, 'draft generation');
 
     // 2. Safe normalized lead context
     const leadContext = buildNormalizedLeadContext(lead);

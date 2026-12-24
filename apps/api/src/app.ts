@@ -30,6 +30,12 @@ import { salesMissionRouter } from './routes/sales-mission.routes.js';
 export function createApp(): Express {
   const app = express();
 
+  // Reverse proxy awareness (nginx on the VPS). Without this, req.ip is the
+  // proxy address for every visitor, which breaks per-IP rate limiting.
+  if (env.TRUST_PROXY !== undefined) {
+    app.set('trust proxy', env.TRUST_PROXY);
+  }
+
   // 1. Production-safe security headers
   app.use(
     helmet({

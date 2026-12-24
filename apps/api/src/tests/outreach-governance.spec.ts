@@ -422,6 +422,25 @@ describe('OutreachGovernance & Conversion Tracking (Sub-Phase C)', () => {
       expect(events[0].userId).toBe(user.id);
     });
 
+    it('records the authenticated caller as WON verifier, ignoring a client-supplied id', async () => {
+      const res = await conversionTrackingService.transitionStage(
+        buyer.id,
+        {
+          stage: 'WON',
+          wonEvidence: {
+            dealValue: 1200,
+            currency: 'BDT',
+            closedAt: new Date(),
+            notes: 'Signed order confirmed by phone with the owner',
+            verifiedByUserId: 'current-user-operator'
+          }
+        },
+        { organizationId: org.id, userId: user.id }
+      );
+
+      expect(res.buyer.conversionWonEvidence.verifiedByUserId).toBe(user.id);
+    });
+
     it('requires standard loss reason when marking stage as LOST', async () => {
       await expect(
         conversionTrackingService.transitionStage(

@@ -31,6 +31,7 @@ export class LeadController {
       const result = await leadService.updateAssignment(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -50,6 +51,7 @@ export class LeadController {
       const assignees = await leadService.listAssignees({
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -71,6 +73,7 @@ export class LeadController {
       const result = await leadService.listLeads(query, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -97,6 +100,7 @@ export class LeadController {
       const lead = await leadService.getLeadById(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -119,6 +123,7 @@ export class LeadController {
       const updated = await leadService.updateLead(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -141,6 +146,7 @@ export class LeadController {
       const contact = await leadService.addManualContact(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -163,6 +169,7 @@ export class LeadController {
       const result = await leadService.updateCrmStage(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -185,6 +192,7 @@ export class LeadController {
       const note = await leadService.addCrmNote(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -206,6 +214,7 @@ export class LeadController {
       const notes = await leadService.listCrmNotes(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -227,6 +236,7 @@ export class LeadController {
       const activities = await leadService.listCrmActivities(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 

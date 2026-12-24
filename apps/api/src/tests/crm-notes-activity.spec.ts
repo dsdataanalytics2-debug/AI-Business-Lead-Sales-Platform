@@ -185,6 +185,8 @@ describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', 
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repAId,
         name: 'Banani Specialty Hospital',
         normalizedName: 'banani specialty hospital',
         category: 'Hospital',
@@ -465,6 +467,9 @@ describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', 
    * ----------------------------------------------------------------- */
   describe('6. Read Activity Timeline', () => {
     it('returns unified CRM activity timeline in descending chronological order with actor details', async () => {
+      // Precondition: the lead starts unassigned so step 1 records LEAD_ASSIGNED.
+      await prisma.lead.update({ where: { id: testLeadAId }, data: { assignedUserId: null } });
+
       // 1. Assign lead (Activity: LEAD_ASSIGNED)
       await request(app)
         .patch(`/api/v1/leads/${testLeadAId}/assignment`)

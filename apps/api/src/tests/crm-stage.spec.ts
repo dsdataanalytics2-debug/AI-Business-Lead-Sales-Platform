@@ -188,6 +188,8 @@ describe('M3 Step 4: CRM Stage Movement API & Service Verification', () => {
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repAId,
         name: 'Dhanmondi Dental Clinic',
         normalizedName: 'dhanmondi dental clinic',
         category: 'Dentistry',

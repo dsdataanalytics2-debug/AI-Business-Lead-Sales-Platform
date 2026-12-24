@@ -52,6 +52,7 @@ import {
 } from '@leadmate/shared';
 import { AppShell } from '@/components/layout/app-shell';
 import { apiClient } from '@/lib/api-client';
+import { buildCsv, downloadCsv } from '@/lib/csv';
 
 export default function SalesMissionDetailPage() {
   const params = useParams();
@@ -88,9 +89,9 @@ export default function SalesMissionDetailPage() {
   const [rejectReason, setRejectReason] = useState<string>('');
   const [stageModalOpen, setStageModalOpen] = useState(false);
   const [selectedStage, setSelectedStage] = useState<string>('CONTACTED');
-  const [wonDealValue, setWonDealValue] = useState<string>('50000');
+  const [wonDealValue, setWonDealValue] = useState<string>('');
   const [wonCurrency, setWonCurrency] = useState<string>('BDT');
-  const [wonNotes, setWonNotes] = useState<string>('Bulk purchase for commercial retail stocking');
+  const [wonNotes, setWonNotes] = useState<string>('');
   const [lostReason, setLostReason] = useState<string>('PRICE_HIGH');
   const [testReplyText, setTestReplyText] = useState<string>('');
   const [testReplyResult, setTestReplyResult] = useState<any | null>(null);
@@ -216,8 +217,7 @@ export default function SalesMissionDetailPage() {
           dealValue: Number(wonDealValue),
           currency: wonCurrency,
           closedAt: new Date(),
-          notes: wonNotes,
-          verifiedByUserId: 'current-user-operator'
+          notes: wonNotes
         };
       } else if (selectedStage === 'LOST') {
         lostReasonVal = lostReason;
@@ -320,27 +320,22 @@ export default function SalesMissionDetailPage() {
   const handleExportCsv = () => {
     if (!mission?.buyers || mission.buyers.length === 0) return;
 
+    // Opted-out / suppressed buyers never leave the system in an export.
+    const exportable = mission.buyers.filter((b) => !b.isSuppressed);
     const headers = ['Business Name', 'Category', 'Address', 'City', 'Phone', 'Website', 'Matched Category', 'Provider', 'Status'];
-    const rows = mission.buyers.map((b) => [
-      `"${b.businessName.replace(/"/g, '""')}"`,
-      `"${(b.category || '').replace(/"/g, '""')}"`,
-      `"${(b.address || '').replace(/"/g, '""')}"`,
-      `"${(b.city || '').replace(/"/g, '""')}"`,
-      `"${b.phone || ''}"`,
-      `"${b.website || ''}"`,
-      `"${b.matchedBuyerCategory || ''}"`,
-      `"${b.provider}"`,
-      `"${b.status}"`
+    const rows = exportable.map((b) => [
+      b.businessName,
+      b.category,
+      b.address,
+      b.city,
+      b.phone,
+      b.website,
+      b.matchedBuyerCategory,
+      b.provider,
+      b.status
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `mission-${mission.id}-buyers.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`mission-${mission.id}-buyers.csv`, buildCsv(headers, rows));
   };
 
   const buyers = mission?.buyers || [];

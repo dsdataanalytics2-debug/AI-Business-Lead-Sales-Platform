@@ -32,7 +32,8 @@ salesMissionRouter.post(
 salesMissionRouter.post(
   '/analyze-product',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  // Paid AI call: needs write access, not read-only.
+  requirePermission(Permissions.LEADS_WRITE),
   aiProductAnalysisRateLimiter,
   salesMissionController.analyzeDirect
 );

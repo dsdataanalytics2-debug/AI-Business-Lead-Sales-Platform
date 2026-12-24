@@ -257,6 +257,8 @@ describe('Meta WhatsApp Webhook Endpoint Security & Ingestion', () => {
       const { envSchema } = await import('../config/env.js');
       const parsed = envSchema.safeParse({
         NODE_ENV: 'production',
+        // Production requires a valid 32-byte base64 credential key.
+        CREDENTIAL_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=',
         DATABASE_URL: 'postgresql://localhost:5432/test',
         SESSION_SECRET: 'super-secret-session-key-at-least-16-chars'
       });
@@ -271,6 +273,8 @@ describe('Meta WhatsApp Webhook Endpoint Security & Ingestion', () => {
       const { envSchema } = await import('../config/env.js');
       const parsed = envSchema.safeParse({
         NODE_ENV: 'production',
+        // Production requires a valid 32-byte base64 credential key.
+        CREDENTIAL_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=',
         DATABASE_URL: 'postgresql://localhost:5432/test',
         SESSION_SECRET: 'super-secret-session-key-at-least-16-chars',
         OUTREACH_WHATSAPP_PROVIDER: 'mock',
@@ -286,6 +290,8 @@ describe('Meta WhatsApp Webhook Endpoint Security & Ingestion', () => {
       const { envSchema } = await import('../config/env.js');
       const parsed = envSchema.safeParse({
         NODE_ENV: 'production',
+        // Production requires a valid 32-byte base64 credential key.
+        CREDENTIAL_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=',
         DATABASE_URL: 'postgresql://localhost:5432/test',
         SESSION_SECRET: 'super-secret-session-key-at-least-16-chars',
         OUTREACH_WHATSAPP_PROVIDER: 'meta',
@@ -305,6 +311,8 @@ describe('Meta WhatsApp Webhook Endpoint Security & Ingestion', () => {
       const { envSchema } = await import('../config/env.js');
       const parsed = envSchema.safeParse({
         NODE_ENV: 'production',
+        // Production requires a valid 32-byte base64 credential key.
+        CREDENTIAL_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=',
         DATABASE_URL: 'postgresql://localhost:5432/test',
         SESSION_SECRET: 'super-secret-session-key-at-least-16-chars',
         OUTREACH_WHATSAPP_PROVIDER: 'meta',

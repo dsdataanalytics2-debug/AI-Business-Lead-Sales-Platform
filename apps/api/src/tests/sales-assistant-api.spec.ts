@@ -199,6 +199,8 @@ describe('M5 Step 4: AI Sales Assistant API, RBAC & Service Integration', () => 
     const leadA1 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Bengal Digital Solutions',
         normalizedName: 'bengal digital solutions',
         category: 'IT Services',
@@ -230,6 +232,8 @@ describe('M5 Step 4: AI Sales Assistant API, RBAC & Service Integration', () => 
     const leadA2 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Chittagong Retail Store',
         normalizedName: 'chittagong retail store',
         category: 'Retail',

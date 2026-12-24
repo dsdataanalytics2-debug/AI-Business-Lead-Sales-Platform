@@ -12,18 +12,20 @@ import { aiBuyerDiscoveryController } from '../controllers/ai-buyer-discovery.co
 
 export const aiRouter = Router();
 
+// AI calls cost money: read-only roles (VIEWER) cannot trigger them.
+
 // POST /api/v1/ai/buyer-targets OR /api/v1/ai/buyer-discovery/suggest-targets
 aiRouter.post(
   '/buyer-targets',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  requirePermission(Permissions.LEADS_WRITE),
   aiBuyerDiscoveryController.suggestBuyerTargets
 );
 
 aiRouter.post(
   '/buyer-discovery/suggest-targets',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  requirePermission(Permissions.LEADS_WRITE),
   aiBuyerDiscoveryController.suggestBuyerTargets
 );
 
@@ -31,13 +33,13 @@ aiRouter.post(
 aiRouter.post(
   '/buyer-fit',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  requirePermission(Permissions.LEADS_WRITE),
   aiBuyerDiscoveryController.explainBuyerFit
 );
 
 aiRouter.post(
   '/buyer-discovery/explain-fit',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  requirePermission(Permissions.LEADS_WRITE),
   aiBuyerDiscoveryController.explainBuyerFit
 );

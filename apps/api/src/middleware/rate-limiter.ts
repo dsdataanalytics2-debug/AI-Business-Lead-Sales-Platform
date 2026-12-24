@@ -9,24 +9,57 @@ interface RateLimitRecord {
 
 const loginAttempts = new Map<string, RateLimitRecord>();
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const LOGIN_MAX_ATTEMPTS = 5;
+/** Failed attempts allowed per (IP, email) pair inside the window. */
+const LOGIN_MAX_FAILURES_PER_ACCOUNT = 5;
+/** Failed attempts allowed per IP across all emails (password-spraying guard). */
+const LOGIN_MAX_FAILURES_PER_IP = 30;
+
+function activeRecord(key: string, now: number): RateLimitRecord | undefined {
+  const record = loginAttempts.get(key);
+  if (!record) return undefined;
+  if (now > record.resetTime) {
+    loginAttempts.delete(key);
+    return undefined;
+  }
+  return record;
+}
+
+function recordFailure(key: string, now: number): void {
+  const record = activeRecord(key, now);
+  if (record) {
+    record.count += 1;
+  } else {
+    loginAttempts.set(key, { count: 1, resetTime: now + LOGIN_WINDOW_MS });
+  }
+}
 
 /**
- * Login rate limiter: 5 attempts per 15 minutes per IP.
+ * Login rate limiter.
+ *
+ * Only FAILED attempts (401 responses) count, and a successful login clears
+ * the counter for that account. Counters are kept per (IP, email) so one
+ * person mistyping a password cannot lock out everyone behind the same
+ * office NAT, plus a looser per-IP cap against password spraying.
  */
 export function loginRateLimiter(req: Request, res: Response, next: NextFunction): void {
   const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+  const email = rawEmail.trim().toLowerCase().slice(0, 320);
+  const accountKey = `acct:${ip}:${email}`;
+  const ipKey = `ip:${ip}`;
   const now = Date.now();
 
-  const record = loginAttempts.get(ip);
+  const accountRecord = activeRecord(accountKey, now);
+  const ipRecord = activeRecord(ipKey, now);
+  const blockedRecord =
+    accountRecord && accountRecord.count >= LOGIN_MAX_FAILURES_PER_ACCOUNT
+      ? accountRecord
+      : ipRecord && ipRecord.count >= LOGIN_MAX_FAILURES_PER_IP
+        ? ipRecord
+        : undefined;
 
-  if (!record || now > record.resetTime) {
-    loginAttempts.set(ip, { count: 1, resetTime: now + LOGIN_WINDOW_MS });
-    return next();
-  }
-
-  if (record.count >= LOGIN_MAX_ATTEMPTS) {
-    const retryAfterSeconds = Math.ceil((record.resetTime - now) / 1000);
+  if (blockedRecord) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((blockedRecord.resetTime - now) / 1000));
     res.setHeader('Retry-After', retryAfterSeconds.toString());
     res.status(429).json({
       error: {
@@ -39,7 +72,16 @@ export function loginRateLimiter(req: Request, res: Response, next: NextFunction
     return;
   }
 
-  record.count += 1;
+  res.on('finish', () => {
+    const finishedAt = Date.now();
+    if (res.statusCode === 401) {
+      recordFailure(accountKey, finishedAt);
+      recordFailure(ipKey, finishedAt);
+    } else if (res.statusCode >= 200 && res.statusCode < 300) {
+      loginAttempts.delete(accountKey);
+    }
+  });
+
   next();
 }
 

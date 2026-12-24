@@ -5,8 +5,8 @@ import {
   type SuppressionMatchResult,
   type SuppressionRecordCandidate
 } from '@leadmate/core';
-import { BadRequestError, NotFoundError } from '../lib/errors.js';
-import type { CreateSuppressionInput } from '@leadmate/shared';
+import { AppError, BadRequestError, NotFoundError } from '../lib/errors.js';
+import { ErrorCodes, type CreateSuppressionInput } from '@leadmate/shared';
 
 export interface SuppressionRequestContext {
   organizationId: string;
@@ -19,7 +19,82 @@ export function toSuppressionListReason(reason: CreateSuppressionInput['reason']
   return reason === 'DO_NOT_CONTACT' ? SuppressionReason.DO_NOT_CONTACT : SuppressionReason.OPT_OUT;
 }
 
+/** Minimal Prisma surface used by lead suppression lookups (works with tx clients). */
+type SuppressionLookupClient = Pick<typeof prisma, 'lead' | 'suppressionList'>;
+
+export interface LeadSuppressionHit {
+  type: string;
+  reason: string;
+}
+
 export class SuppressionService {
+  /**
+   * Finds a canonical SuppressionList entry matching any contact of a lead:
+   * primary phone/email, website domain, and every stored LeadContact.
+   * Expired entries are ignored. Returns null when the lead is not suppressed.
+   */
+  async findLeadSuppression(
+    leadId: string,
+    organizationId: string,
+    db: SuppressionLookupClient = prisma
+  ): Promise<LeadSuppressionHit | null> {
+    const lead = await db.lead.findFirst({
+      where: { id: leadId, organizationId },
+      select: {
+        primaryPhone: true,
+        primaryEmail: true,
+        website: true,
+        contacts: { select: { type: true, normalizedValue: true } }
+      }
+    });
+    if (!lead) return null;
+
+    const entries = [
+      ...buildSuppressionListEntries({ phone: lead.primaryPhone, email: lead.primaryEmail, domain: lead.website }),
+      ...lead.contacts.flatMap((c) =>
+        c.type === 'EMAIL'
+          ? buildSuppressionListEntries({ email: c.normalizedValue })
+          : c.type === 'PHONE' || c.type === 'WHATSAPP'
+            ? buildSuppressionListEntries({ phone: c.normalizedValue })
+            : []
+      )
+    ];
+    if (entries.length === 0) return null;
+
+    const hit = await db.suppressionList.findFirst({
+      where: {
+        organizationId,
+        OR: entries.map((e) => ({ type: e.type as SuppressionType, normalizedValue: e.normalizedValue })),
+        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }]
+      },
+      select: { type: true, reason: true }
+    });
+
+    return hit ? { type: hit.type, reason: hit.reason } : null;
+  }
+
+  /**
+   * Hard rule 2.1.2: blocks draft generation, demo generation and CRM moves
+   * into outreach stages for suppressed contacts with 409 SUPPRESSED_CONTACT.
+   * The matched contact value is never put in the error.
+   */
+  async assertLeadNotSuppressed(
+    leadId: string,
+    organizationId: string,
+    action: string,
+    db: SuppressionLookupClient = prisma
+  ): Promise<void> {
+    const hit = await this.findLeadSuppression(leadId, organizationId, db);
+    if (hit) {
+      throw new AppError(
+        ErrorCodes.SUPPRESSED_CONTACT,
+        `This lead's contact is on the suppression list; ${action} is blocked.`,
+        409,
+        { matchType: hit.type, reason: hit.reason }
+      );
+    }
+  }
+
   /**
    * Checks whether a buyer is suppressed in the organization.
    */
@@ -48,7 +123,35 @@ export class SuppressionService {
       reason: r.reason
     }));
 
-    return checkSuppression(buyer, candidates);
+    const recordMatch = checkSuppression(buyer, candidates);
+    if (recordMatch.isSuppressed) {
+      return recordMatch;
+    }
+
+    // Also honour the canonical SuppressionList (opt-outs added outside sales
+    // missions, e.g. unsubscribe links or lead-level suppression).
+    const entries = buildSuppressionListEntries({ phone: buyer.phone, email: buyer.email, domain: buyer.website });
+    if (entries.length > 0) {
+      const listHit = await prisma.suppressionList.findFirst({
+        where: {
+          organizationId,
+          OR: entries.map((e) => ({ type: e.type as SuppressionType, normalizedValue: e.normalizedValue })),
+          AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }]
+        },
+        select: { type: true, reason: true }
+      });
+      if (listHit) {
+        return {
+          isSuppressed: true,
+          matchedKey: listHit.type as 'PHONE' | 'EMAIL' | 'DOMAIN',
+          matchedValue: null,
+          reason: listHit.reason,
+          reviewStatus: 'HARD_SUPPRESSED'
+        };
+      }
+    }
+
+    return recordMatch;
   }
 
   /**

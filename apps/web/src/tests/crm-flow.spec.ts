@@ -156,10 +156,12 @@ describe('M3 Step 6: Frontend CRM API Client Integration Flow', () => {
     await cleanupDb();
   });
 
-  async function createTestLead() {
+  // Leads start assigned to the sales executive (memberUser), who may only reach assigned leads.
+  async function createTestLead(assignedUserId: string | null = memberUserId) {
     return prisma.lead.create({
       data: {
         organizationId: orgId,
+        assignedUserId,
         name: 'Gulshan Diagnostic Lab',
         normalizedName: 'gulshan diagnostic lab',
         category: 'Diagnostic Center',
@@ -269,7 +271,7 @@ describe('M3 Step 6: Frontend CRM API Client Integration Flow', () => {
 
   describe('3. Assignment Update Flow (PATCH /api/v1/leads/:id/assignment)', () => {
     it('User with LEADS_ASSIGN can assign, reassign, and unassign a lead', async () => {
-      const lead = await createTestLead();
+      const lead = await createTestLead(null);
 
       // 1. Assign to Sales Executive
       const assigned = await apiClient.leads.updateAssignment(lead.id, memberUserId, {

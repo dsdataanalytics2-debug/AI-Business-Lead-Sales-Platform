@@ -4,9 +4,34 @@ import { z } from 'zod';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
+const DEFAULT_CREDENTIAL_KEY_PLACEHOLDER = 'change-me-32-byte-secret-hex-or-string';
+
+/** Mirrors lib/crypto.ts key rules so a bad key fails at boot, not on first use. */
+export function isValidCredentialKey(value: string | undefined): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (trimmed === DEFAULT_CREDENTIAL_KEY_PLACEHOLDER) return false;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
+  return Buffer.from(trimmed, 'base64').length === 32;
+}
+
+/** Parses the Express `trust proxy` value: hop count, boolean, or address list. */
+export function parseTrustProxy(value: string | undefined): boolean | number | string | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const trimmed = value.trim();
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  return trimmed;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(4000),
+  /** Interface the API binds to. Use 127.0.0.1 on a VPS where nginx fronts the API. */
+  API_HOST: z.string().min(1).default('0.0.0.0'),
+  /** Express `trust proxy`. Unset = ignore X-Forwarded-For. Behind one nginx on the same host use "loopback" or "1". */
+  TRUST_PROXY: z.string().optional().transform(parseTrustProxy),
   APP_BASE_URL: z.string().default('http://localhost:3000'),
   API_BASE_URL: z.string().default('http://localhost:4000'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -14,7 +39,8 @@ const envSchema = z.object({
   REDIS_URL: z.string().default('redis://localhost:6379/0'),
   REDIS_KEY_PREFIX: z.string().default('leadmate'),
   SESSION_SECRET: z.string().min(16, 'SESSION_SECRET must be at least 16 characters'),
-  CREDENTIAL_ENCRYPTION_KEY: z.string().default('change-me-32-byte-secret-hex-or-string'),
+  CREDENTIAL_ENCRYPTION_KEY: z.string().default(DEFAULT_CREDENTIAL_KEY_PLACEHOLDER),
+  DATASOURCE_CREDENTIAL_ENCRYPTION_KEY: z.string().optional(),
   DEFAULT_TIMEZONE: z.string().default('Asia/Dhaka'),
   DEFAULT_CURRENCY: z.string().default('BDT'),
 
@@ -24,6 +50,9 @@ const envSchema = z.object({
   META_WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   META_WHATSAPP_APP_SECRET: z.string().optional(),
   META_WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  /** Meta Lead Ads webhook app secret / verify token. Fall back to the WhatsApp values when unset. */
+  META_LEAD_ADS_APP_SECRET: z.string().optional(),
+  META_LEAD_ADS_VERIFY_TOKEN: z.string().optional(),
   META_WHATSAPP_API_VERSION: z.string().default('v22.0'),
   META_WHATSAPP_BASE_URL: z.string().default('https://graph.facebook.com'),
   META_WHATSAPP_TIMEOUT_MS: z.coerce.number().default(10000),
@@ -37,6 +66,19 @@ const envSchema = z.object({
   RESEND_WEBHOOK_SECRET: z.string().optional()
 }).superRefine((data, ctx) => {
   const isProduction = data.NODE_ENV === 'production';
+
+  // lib/crypto.ts reads DATASOURCE_CREDENTIAL_ENCRYPTION_KEY first, then CREDENTIAL_ENCRYPTION_KEY.
+  const effectiveCredentialKey = data.DATASOURCE_CREDENTIAL_ENCRYPTION_KEY ?? data.CREDENTIAL_ENCRYPTION_KEY;
+  if (isProduction && !isValidCredentialKey(effectiveCredentialKey)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [data.DATASOURCE_CREDENTIAL_ENCRYPTION_KEY ? 'DATASOURCE_CREDENTIAL_ENCRYPTION_KEY' : 'CREDENTIAL_ENCRYPTION_KEY'],
+      message:
+        'The credential encryption key must be base64 that decodes to exactly 32 bytes in production ' +
+        '(generate: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64\'))")'
+    });
+  }
+
   if (isProduction && !data.OUTREACH_WHATSAPP_PROVIDER) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,

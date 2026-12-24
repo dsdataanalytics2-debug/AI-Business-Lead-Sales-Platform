@@ -35,6 +35,28 @@ export interface SocialWebhookRouterOptions {
   tikTokVerifyToken?: string;
 }
 
+function nonEmpty(value: string | undefined | null): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/**
+ * Lead Ads may use its own Meta app; fall back to the WhatsApp app values when
+ * the dedicated ones are not set. Never falls back to a hardcoded default.
+ */
+export function resolveMetaLeadAppSecret(options: SocialWebhookRouterOptions = {}): string | undefined {
+  return nonEmpty(options.metaAppSecret) ?? nonEmpty(env.META_LEAD_ADS_APP_SECRET) ?? nonEmpty(env.META_WHATSAPP_APP_SECRET);
+}
+
+export function resolveMetaLeadVerifyToken(options: SocialWebhookRouterOptions = {}): string | undefined {
+  return nonEmpty(options.metaVerifyToken) ?? nonEmpty(env.META_LEAD_ADS_VERIFY_TOKEN) ?? nonEmpty(env.META_WHATSAPP_VERIFY_TOKEN);
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
 /**
  * Creates the Meta Lead Ads Webhook Router:
  * - GET  /api/v1/webhooks/meta/leads (Hub challenge verification handshake)
@@ -48,9 +70,19 @@ export function createMetaLeadAdsWebhookRouter(options: SocialWebhookRouterOptio
     const mode = req.query['hub.mode'];
     const token = req.query['hub.verify_token'];
     const challenge = req.query['hub.challenge'];
-    const activeVerifyToken = options.metaVerifyToken ?? env.META_WHATSAPP_VERIFY_TOKEN ?? 'leadatlas_meta_verify_token';
+    const activeVerifyToken = resolveMetaLeadVerifyToken(options);
 
-    if (mode === 'subscribe' && token === activeVerifyToken && typeof challenge === 'string') {
+    if (!activeVerifyToken) {
+      res.status(503).json({
+        error: {
+          code: 'WEBHOOK_NOT_CONFIGURED',
+          message: 'Meta Lead Ads webhook verify token is not configured'
+        }
+      });
+      return;
+    }
+
+    if (mode === 'subscribe' && typeof token === 'string' && safeEqual(token, activeVerifyToken) && typeof challenge === 'string') {
       res.status(200).send(challenge);
       return;
     }
@@ -74,7 +106,18 @@ export function createMetaLeadAdsWebhookRouter(options: SocialWebhookRouterOptio
           ? req.body
           : Buffer.from(typeof req.body === 'string' ? req.body : '', 'utf8');
 
-        const appSecret = options.metaAppSecret ?? env.META_WHATSAPP_APP_SECRET ?? 'meta_app_secret_placeholder';
+        const appSecret = resolveMetaLeadAppSecret(options);
+
+        if (!appSecret) {
+          // Fail closed: never verify signatures against a guessable default secret.
+          res.status(503).json({
+            error: {
+              code: 'WEBHOOK_NOT_CONFIGURED',
+              message: 'Meta Lead Ads webhook app secret is not configured'
+            }
+          });
+          return;
+        }
 
         if (!signatureHeader || !verifyMetaSignatureHeader(signatureHeader, rawBody, appSecret)) {
           res.status(401).json({
@@ -299,7 +342,8 @@ export function createTikTokLeadGenWebhookRouter(options: SocialWebhookRouterOpt
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
         const isTestEnv = process.env.NODE_ENV === 'test';
-        const hasApprovedSecret = Boolean(options.tikTokAppSecret);
+        const tikTokSecret = nonEmpty(options.tikTokAppSecret);
+        const hasApprovedSecret = Boolean(tikTokSecret);
 
         // Security gate: TikTok live webhook ingestion is BLOCKED if no official certified app contract exists
         if (!isTestEnv && !hasApprovedSecret) {
@@ -318,9 +362,11 @@ export function createTikTokLeadGenWebhookRouter(options: SocialWebhookRouterOpt
           ? req.body
           : Buffer.from(typeof req.body === 'string' ? req.body : '', 'utf8');
 
-        const appSecret = options.tikTokAppSecret ?? env.SESSION_SECRET ?? 'tiktok_app_secret_placeholder';
+        // No configured secret (test env only reaches here): nothing can verify, so reject.
+        // Never fall back to SESSION_SECRET or a hardcoded placeholder.
+        const appSecret = tikTokSecret;
 
-        if (!signatureHeader || !verifyTikTokSignature(signatureHeader, rawBody, appSecret, timestampHeader)) {
+        if (!appSecret || !signatureHeader || !verifyTikTokSignature(signatureHeader, rawBody, appSecret, timestampHeader)) {
           res.status(401).json({
             error: {
               code: 'UNAUTHORIZED',
