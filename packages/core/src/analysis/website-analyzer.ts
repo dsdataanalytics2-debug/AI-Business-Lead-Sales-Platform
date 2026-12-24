@@ -23,6 +23,36 @@ import {
   type ResolvedTarget
 } from './ssrf-guard.js';
 
+type PinnedLookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address: string | Array<{ address: string; family: number }>,
+  family?: number
+) => void;
+
+/**
+ * Builds a socket `lookup` that always answers with the pre-validated IP.
+ *
+ * Node 20+ calls `lookup` with `{ all: true }` (happy-eyeballs) and then
+ * expects an array of `{ address, family }`; older call sites expect
+ * `(err, address, family)`. Answering the wrong shape fails every request
+ * with ERR_INVALID_IP_ADDRESS, so both shapes are supported here.
+ */
+export function createPinnedLookup(pinnedIp: string, family: number) {
+  return (
+    _hostname: string,
+    optsOrCb: { all?: boolean } | number | PinnedLookupCallback,
+    maybeCb?: PinnedLookupCallback
+  ): void => {
+    const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as PinnedLookupCallback;
+    const wantsAll = typeof optsOrCb === 'object' && optsOrCb !== null && optsOrCb.all === true;
+    if (wantsAll) {
+      cb(null, [{ address: pinnedIp, family }]);
+      return;
+    }
+    cb(null, pinnedIp, family);
+  };
+}
+
 export const ANALYZER_VERSION = 'v1';
 export const USER_AGENT = 'LeadMateBot/1.0';
 export const MAX_BODY_BYTES = 100 * 1024; // 100 KB (102,400 bytes)
@@ -463,6 +493,15 @@ export class WebsiteAnalyzer {
     body: string;
   }> {
     return new Promise((resolve) => {
+      // Never connect without a pre-validated pinned IP: falling back to normal DNS
+      // here would bypass the SSRF check (DNS rebinding).
+      const pinnedIp = resolved.pinnedIp;
+      const pinnedFamily = resolved.family;
+      if (!pinnedIp || !pinnedFamily) {
+        resolve({ status: 'NETWORK_ERROR', statusCode: null, locationHeader: null, isHtml: false, body: '' });
+        return;
+      }
+
       const isHttps = targetUrl.protocol === 'https:';
       const transport = isHttps ? this.httpsRequest : this.httpRequest;
 
@@ -484,9 +523,7 @@ export class WebsiteAnalyzer {
           Host: targetUrl.host
         },
         // Pin DNS lookup to the pre-validated IP directly
-        lookup: ((_hostname: string, _opts: any, cb: any) => {
-          cb(null, resolved.pinnedIp, resolved.family);
-        }) as any,
+        lookup: createPinnedLookup(pinnedIp, pinnedFamily) as any,
         servername: targetUrl.hostname, // Preserves TLS SNI
         rejectUnauthorized: true // Strict TLS verification
       };

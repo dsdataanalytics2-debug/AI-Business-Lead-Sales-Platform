@@ -9,6 +9,7 @@ import {
   decodeHtmlEntities,
   extractHtmlMetadata,
   MAX_BODY_BYTES,
+  createPinnedLookup,
   type RequestTransportFn
 } from '../analysis/website-analyzer.js';
 import type { DnsLookupFn } from '../analysis/ssrf-guard.js';
@@ -520,5 +521,48 @@ describe('Website Analyzer & HTML Metadata Extractor', () => {
       expect(res1.pageTitle).toBe('Deterministic');
       expect(res1.metaDescription).toBe('Stable');
     });
+  });
+});
+
+describe('createPinnedLookup (real Node socket regression)', () => {
+  it('answers the { all: true } lookup shape with an address array', () => {
+    const lookup = createPinnedLookup('93.184.216.34', 4);
+    let received: unknown;
+    lookup('example.com', { all: true }, (_err, address) => {
+      received = address;
+    });
+    expect(received).toEqual([{ address: '93.184.216.34', family: 4 }]);
+  });
+
+  it('answers the classic lookup shape with (address, family)', () => {
+    const lookup = createPinnedLookup('93.184.216.34', 4);
+    let received: unknown[] = [];
+    lookup('example.com', {}, (_err, address, family) => {
+      received = [address, family];
+    });
+    expect(received).toEqual(['93.184.216.34', 4]);
+  });
+
+  it('lets a real http.request connect through the pinned IP', async () => {
+    const server = http.createServer((_req, res) => res.end('pinned-ok'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      const body = await new Promise<string>((resolve, reject) => {
+        const req = http.request(
+          { hostname: 'pinned.example.test', port, path: '/', lookup: createPinnedLookup('127.0.0.1', 4) as any },
+          (res) => {
+            let data = '';
+            res.on('data', (chunk) => (data += chunk));
+            res.on('end', () => resolve(data));
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      expect(body).toBe('pinned-ok');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
