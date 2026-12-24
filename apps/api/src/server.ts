@@ -4,8 +4,8 @@ import { logger } from './middleware/logger.js';
 import prisma from '@leadmate/db';
 import { closeRedisClient } from './lib/redis.js';
 
-const server = app.listen(env.PORT, () => {
-  logger.info(`LeadMate API server listening on http://localhost:${env.PORT} in ${env.NODE_ENV} mode`);
+const server = app.listen(env.PORT, env.API_HOST, () => {
+  logger.info(`LeadMate API server listening on http://${env.API_HOST}:${env.PORT} in ${env.NODE_ENV} mode`);
 });
 
 let isShuttingDown = false;

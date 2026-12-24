@@ -15,11 +15,50 @@ import {
   manualContactRequestSchema,
   leadAssignmentRequestSchema,
   crmStageUpdateRequestSchema,
-  crmNoteRequestSchema
+  crmNoteRequestSchema,
+  leadCreateRequestSchema,
+  leadImportRequestSchema
 } from '@leadmate/shared';
 import { leadService } from '../services/lead.service.js';
+import { leadImportService } from '../services/lead-import.service.js';
 
 export class LeadController {
+  /**
+   * POST /api/v1/leads
+   */
+  async createLead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const input = leadCreateRequestSchema.parse(req.body);
+      const result = await leadImportService.createLead(input, {
+        organizationId: req.user!.organizationId,
+        userId: req.user!.id,
+        role: req.user!.role,
+        correlationId: String(req.id || 'unknown')
+      });
+      res.status(201).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/v1/leads/import
+   */
+  async importLeads(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const input = leadImportRequestSchema.parse(req.body);
+      const report = await leadImportService.importLeads(input, {
+        organizationId: req.user!.organizationId,
+        userId: req.user!.id,
+        role: req.user!.role,
+        correlationId: String(req.id || 'unknown')
+      });
+      res.status(input.dryRun ? 200 : 201).json({ data: report });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /**
    * PATCH /api/v1/leads/:id/assignment
    */
@@ -31,6 +70,7 @@ export class LeadController {
       const result = await leadService.updateAssignment(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -50,6 +90,7 @@ export class LeadController {
       const assignees = await leadService.listAssignees({
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -71,6 +112,7 @@ export class LeadController {
       const result = await leadService.listLeads(query, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -97,6 +139,7 @@ export class LeadController {
       const lead = await leadService.getLeadById(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -119,6 +162,7 @@ export class LeadController {
       const updated = await leadService.updateLead(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -141,6 +185,7 @@ export class LeadController {
       const contact = await leadService.addManualContact(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -163,6 +208,7 @@ export class LeadController {
       const result = await leadService.updateCrmStage(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -185,6 +231,7 @@ export class LeadController {
       const note = await leadService.addCrmNote(id, input, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -206,6 +253,7 @@ export class LeadController {
       const notes = await leadService.listCrmNotes(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 
@@ -227,6 +275,7 @@ export class LeadController {
       const activities = await leadService.listCrmActivities(id, {
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 

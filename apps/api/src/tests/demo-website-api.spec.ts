@@ -40,6 +40,7 @@ import { ErrorCodes, DemoWebsiteErrorCode, demoWebsiteSummarySchema } from '@lea
 import { app } from '../app.js';
 import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
   const ORG_A_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -91,6 +92,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
     await prisma.leadContact.deleteMany({});
     await prisma.lead.deleteMany({});
     await prisma.session.deleteMany({});
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({});
   }
@@ -200,6 +203,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
     const leadA1 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Prime Healthcare Dhaka',
         normalizedName: 'prime healthcare dhaka',
         category: 'Hospital & Clinic',
@@ -238,6 +243,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
     const leadA2 = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Dhaka Hardware & Tools',
         normalizedName: 'dhaka hardware and tools',
         category: 'Hardware',
@@ -757,6 +764,8 @@ describe('M4 Step 4: Demo Website API & RBAC Integration', () => {
       const auditLead = await prisma.lead.create({
         data: {
           organizationId: ORG_A_ID,
+          // The acting sales executive may only access assigned leads.
+          assignedUserId: repA1Id,
           name: 'Audit Demo Lead',
           normalizedName: 'audit demo lead',
           category: 'Retail',

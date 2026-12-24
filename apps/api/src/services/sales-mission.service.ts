@@ -57,6 +57,10 @@ export interface MissionRequestContext {
   correlationId?: string;
 }
 
+/** Website contact enrichment during discovery: sites inspected in parallel, and the overall time budget. */
+const WEBSITE_ENRICHMENT_CONCURRENCY = 4;
+const WEBSITE_ENRICHMENT_BUDGET_MS = 30_000;
+
 export class SalesMissionService {
   /**
    * Helper to format a product for inclusion in mission responses.
@@ -952,9 +956,14 @@ export class SalesMissionService {
     }
 
     // 8. Safe Progression Step 3: Company Website Contact Enrichment (SSRF-Safe, Evidence-Backed)
-    for (let i = 0; i < newDiscoveredItems.length; i++) {
-      const candidate = newDiscoveredItems[i];
-      if (candidate.website) {
+    // Bounded: a few sites at a time, and no new site starts after the time budget.
+    const enrichDeadline = Date.now() + WEBSITE_ENRICHMENT_BUDGET_MS;
+    let nextEnrichIndex = 0;
+    const enrichWorker = async () => {
+      while (nextEnrichIndex < newDiscoveredItems.length && Date.now() < enrichDeadline) {
+        const i = nextEnrichIndex++;
+        const candidate = newDiscoveredItems[i];
+        if (!candidate.website) continue;
         try {
           const enrichResult = await inspectWebsiteContacts(candidate.website);
           if (!enrichResult.isSsrfBlocked && (enrichResult.contacts.length > 0 || enrichResult.evidences.length > 0)) {
@@ -978,7 +987,10 @@ export class SalesMissionService {
           // Bounded & non-blocking
         }
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(WEBSITE_ENRICHMENT_CONCURRENCY, newDiscoveredItems.length) }, enrichWorker)
+    );
 
     // 9. Persist ONLY new buyers with complete multi-source provenance
     const newlyCreatedBuyerIds = new Set<string>();
@@ -1127,6 +1139,92 @@ export class SalesMissionService {
   /**
    * Links a mission buyer to a saved CRM Lead.
    */
+  /**
+   * Saves a mission buyer into the CRM and keeps what the mission learned.
+   *
+   * 1. Creates / merges the Lead through the normal provider-backed save path
+   *    (approval, fixture guard, duplicate detection all apply).
+   * 2. Copies website-discovered EMAIL contacts onto the lead with provenance
+   *    (source page URL, confidence) and fills primaryEmail when empty.
+   * 3. Marks the buyer SAVED_TO_CRM with its leadId.
+   * Idempotent: a buyer that already has a leadId returns it unchanged.
+   */
+  async saveBuyerToCrm(
+    missionId: string,
+    buyerId: string,
+    context: MissionRequestContext
+  ): Promise<{ leadId: string; action: string; emailsAdded: number }> {
+    const buyer = await prisma.salesMissionBuyer.findFirst({
+      where: { id: buyerId, salesMissionId: missionId, organizationId: context.organizationId }
+    });
+    if (!buyer) {
+      throw new NotFoundError(`Buyer "${buyerId}" not found in this mission`);
+    }
+    if (buyer.leadId) {
+      return { leadId: buyer.leadId, action: 'ALREADY_SAVED', emailsAdded: 0 };
+    }
+
+    const saved = await businessSearchService.saveLead(
+      { provider: buyer.provider, externalId: buyer.externalBusinessId },
+      { organizationId: context.organizationId, userId: context.userId, correlationId: context.correlationId ?? 'unknown' }
+    );
+
+    const enriched = Array.isArray(buyer.enrichedContacts) ? (buyer.enrichedContacts as any[]) : [];
+    const emails = enriched.filter(
+      (c) => c && c.type === 'EMAIL' && typeof c.value === 'string' && c.value.includes('@')
+    );
+
+    let emailsAdded = 0;
+    await prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.findFirst({
+        where: { id: saved.leadId, organizationId: context.organizationId },
+        select: { id: true, primaryEmail: true }
+      });
+      if (!lead) return;
+
+      for (const contact of emails) {
+        // Lower-case like the website extractor does, so Info@x and info@x stay one contact.
+        const norm = normalizeEmail(String(contact.value).trim().toLowerCase());
+        if (!norm.isValid || !norm.normalizedValue) continue;
+
+        const existing = await tx.leadContact.findFirst({
+          where: { leadId: lead.id, type: 'EMAIL', normalizedValue: norm.normalizedValue },
+          select: { id: true }
+        });
+        if (existing) continue;
+
+        const confidence = contact.confidence === 'LOW' ? 'LOW' : contact.confidence === 'MEDIUM' ? 'MEDIUM' : 'HIGH';
+        await tx.leadContact.create({
+          data: {
+            leadId: lead.id,
+            type: 'EMAIL',
+            rawValue: String(contact.value),
+            normalizedValue: norm.normalizedValue,
+            status: 'FOUND',
+            isPrimary: !lead.primaryEmail && emailsAdded === 0,
+            evidence: {
+              create: {
+                sourceName: 'COMPANY_WEBSITE',
+                sourceUrl: typeof contact.sourceUrl === 'string' ? contact.sourceUrl.slice(0, 2000) : null,
+                evidenceType: 'OFFICIAL_PAGE_TEXT',
+                confidence,
+                snippet: 'Email published on the business website'
+              }
+            }
+          }
+        });
+        if (!lead.primaryEmail && emailsAdded === 0) {
+          await tx.lead.update({ where: { id: lead.id }, data: { primaryEmail: norm.normalizedValue } });
+        }
+        emailsAdded += 1;
+      }
+    });
+
+    await this.markBuyerSavedToCrm(missionId, buyerId, saved.leadId, context.organizationId);
+
+    return { leadId: saved.leadId, action: saved.action, emailsAdded };
+  }
+
   async markBuyerSavedToCrm(
     missionId: string,
     buyerId: string,
@@ -1178,6 +1276,13 @@ export class SalesMissionService {
 
     if (!mission) {
       throw new NotFoundError(`Sales Mission "${missionId}" not found`);
+    }
+
+    if (!leadInput.externalLeadId?.trim()) {
+      throw new BadRequestError('Inbound lead requires a valid externalLeadId');
+    }
+    if (!leadInput.businessName?.trim()) {
+      throw new BadRequestError('Inbound lead requires a valid businessName');
     }
 
     const normPhone = leadInput.phone ? normalizePhone(leadInput.phone) : null;
@@ -1260,8 +1365,21 @@ export class SalesMissionService {
     };
 
     if (existingMatch) {
+      // Check if this exact external lead event with identical evidence/notes has already been recorded (replay / repeated webhook)
+      const existingEvidences = (existingMatch.sourceEvidences as any[]) || [];
+      const inputNotes = (leadInput.notes || leadInput.metadata?.notes || '').trim();
+      const hasIdenticalEvidence = existingEvidences.some((ev: any) => {
+        if (ev.externalLeadId !== leadInput.externalLeadId) return false;
+        const evNotes = (ev.metadata?.notes || '').trim();
+        return evNotes === inputNotes;
+      });
+
+      if (hasIdenticalEvidence) {
+        return { buyer: existingMatch, action: 'DUPLICATE' };
+      }
+
       const mergedEvidences = [
-        ...((existingMatch.sourceEvidences as any[]) || []),
+        ...existingEvidences,
         ...initialEvidences
       ];
 
@@ -1384,34 +1502,51 @@ export class SalesMissionService {
       productContext
     );
 
-    const created = await prisma.salesMissionBuyer.create({
-      data: {
-        organizationId: mission.organizationId,
-        salesMissionId: mission.id,
-        externalBusinessId: leadInput.externalLeadId,
-        provider: leadInput.provider,
-        businessName: leadInput.businessName,
-        category: 'Inbound Lead',
-        address: leadInput.address || null,
-        city: leadInput.city || null,
-        country: 'BD',
-        website: null,
-        phone: phoneVal,
-        buyerScore: scoreResult.buyerScore,
-        scoreBreakdown: scoreResult.breakdown as any,
-        matchedBuyerCategory: 'Inbound Lead',
-        searchTargetUsed: `Authorized Inbound Lead (${leadInput.provider})`,
-        sourceData: leadInput as any,
-        status: MissionBuyerStatus.POTENTIAL,
-        sourceEvidences: initialEvidences as any,
-        enrichedContacts: initialContacts as any,
-        sourceConfidence: getSourceConfidenceLevel(scoreResult.breakdown.sourceConfidence || 70),
-        whatsappStatus: 'NOT_VERIFIED',
-        priority: scoreResult.priority,
-        wholesaleIntent: intentResult.level,
-        wholesaleIntentSignals: intentResult.signals as any
+    let created;
+    try {
+      created = await prisma.salesMissionBuyer.create({
+        data: {
+          organizationId: mission.organizationId,
+          salesMissionId: mission.id,
+          externalBusinessId: leadInput.externalLeadId,
+          provider: leadInput.provider,
+          businessName: leadInput.businessName,
+          category: 'Inbound Lead',
+          address: leadInput.address || null,
+          city: leadInput.city || null,
+          country: 'BD',
+          website: null,
+          phone: phoneVal,
+          buyerScore: scoreResult.buyerScore,
+          scoreBreakdown: scoreResult.breakdown as any,
+          matchedBuyerCategory: 'Inbound Lead',
+          searchTargetUsed: `Authorized Inbound Lead (${leadInput.provider})`,
+          sourceData: leadInput as any,
+          status: MissionBuyerStatus.POTENTIAL,
+          sourceEvidences: initialEvidences as any,
+          enrichedContacts: initialContacts as any,
+          sourceConfidence: getSourceConfidenceLevel(scoreResult.breakdown.sourceConfidence || 70),
+          whatsappStatus: 'NOT_VERIFIED',
+          priority: scoreResult.priority,
+          wholesaleIntent: intentResult.level,
+          wholesaleIntentSignals: intentResult.signals as any
+        }
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const existing = await prisma.salesMissionBuyer.findFirst({
+          where: {
+            salesMissionId: mission.id,
+            provider: leadInput.provider,
+            externalBusinessId: leadInput.externalLeadId
+          }
+        });
+        if (existing) {
+          return { buyer: existing, action: 'DUPLICATE' };
+        }
       }
-    });
+      throw err;
+    }
 
     await prisma.salesMission.update({
       where: { id: missionId },

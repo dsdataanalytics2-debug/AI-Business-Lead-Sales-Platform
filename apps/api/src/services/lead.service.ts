@@ -28,7 +28,8 @@ import {
   type CrmStageUpdateResponse,
   type CrmNoteRequest,
   type CrmNote,
-  type CrmActivity
+  type CrmActivity,
+  Role
 } from '@leadmate/shared';
 import {
   normalizeBusinessName,
@@ -42,12 +43,18 @@ import {
   ValidationError
 } from '../lib/errors.js';
 import { invalidateLeadOnlinePresenceAnalysis } from './online-presence.service.js';
+import { suppressionService } from './suppression.service.js';
 
 export interface LeadRequestContext {
   organizationId: string;
   userId: string;
   correlationId: string;
+  /** Caller role; SALES_EXECUTIVE lists are limited to assigned leads. */
+  role?: string;
 }
+
+/** CRM stages that mean active outreach; suppressed leads cannot enter them. */
+const OUTREACH_CRM_STAGES: ReadonlySet<string> = new Set(['CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'NEGOTIATION']);
 
 export class LeadService {
   /**
@@ -74,7 +81,9 @@ export class LeadService {
 
     // 1. Build strict tenant-scoped WHERE filter
     const where: Prisma.LeadWhereInput = {
-      organizationId
+      organizationId,
+      // Sales executives only see leads assigned to them.
+      ...(context.role === Role.SALES_EXECUTIVE ? { assignedUserId: context.userId } : {})
     };
 
     if (search) {
@@ -965,6 +974,12 @@ export class LeadService {
       }
 
       const previousStage = existingLead.crmStage;
+
+      // Hard rule 2.1.2: suppressed contacts cannot move into outreach stages.
+      // NEW, WON and LOST stay reachable so records can still be closed out.
+      if (OUTREACH_CRM_STAGES.has(stage)) {
+        await suppressionService.assertLeadNotSuppressed(existingLead.id, organizationId, 'moving into an outreach stage', tx);
+      }
 
       // 1. Update lead CRM stage
       const updatedLead = await tx.lead.update({

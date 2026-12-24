@@ -10,6 +10,26 @@ import { salesMissionService } from '../services/sales-mission.service.js';
 import { aiProductAnalysisService } from '../services/ai-product-analysis.service.js';
 
 export class SalesMissionController {
+  /**
+   * POST /api/v1/sales-missions/:missionId/buyers/:buyerId/save-to-crm
+   * Saves the buyer as a CRM lead and carries over website-found emails.
+   */
+  async saveBuyerToCrm(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const params = z
+        .object({ missionId: z.string().uuid(), buyerId: z.string().uuid() })
+        .parse(req.params);
+      const result = await salesMissionService.saveBuyerToCrm(params.missionId, params.buyerId, {
+        organizationId: req.user!.organizationId,
+        userId: req.user!.id,
+        correlationId: String(req.id || 'unknown')
+      });
+      res.status(result.action === 'CREATED' ? 201 : 200).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const input = createSalesMissionSchema.parse(req.body);

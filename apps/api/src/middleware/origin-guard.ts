@@ -37,6 +37,12 @@ export function originGuard(req: Request, _res: Response, next: NextFunction): v
     return next();
   }
 
+  // 2b. Email unsubscribe (RFC 8058 one-click): mail providers POST without an
+  // Origin; the signed token is the only authority and no cookie is used.
+  if (path === '/api/v1/unsubscribe' || path.startsWith('/api/v1/unsubscribe?')) {
+    return next();
+  }
+
   const trustedOrigin = normalizeOrigin(env.APP_BASE_URL);
 
   const rawOrigin = req.headers['origin'] as string | undefined;

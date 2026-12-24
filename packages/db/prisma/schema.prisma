@@ -112,6 +112,15 @@ enum AnalysisWebsiteStatus {
   NON_HTML
 }
 
+/// Recorded lawful basis for contacting a lead. Values are records of what the
+/// owner states, not legal advice; UNKNOWN means nothing has been recorded.
+enum LawfulBasis {
+  UNKNOWN
+  CONSENT
+  LEGITIMATE_INTEREST
+  EXISTING_CUSTOMER
+}
+
 enum CrmStage {
   NEW
   CONTACTED
@@ -497,6 +506,12 @@ model Lead {
   rating             Float?
   reviewCount        Int?               @default(0) @map("review_count")
   primarySource      String             @map("primary_source")
+  /// Where the contact data came from (e.g. "Trade fair 2026 list"); set on manual add / CSV import.
+  sourceNote         String?            @map("source_note")
+  /// Lawful basis recorded for contacting this business (EU/UK outreach rules). UNKNOWN until set.
+  lawfulBasis        LawfulBasis        @default(UNKNOWN) @map("lawful_basis")
+  consentNote        String?            @map("consent_note")
+  consentRecordedAt  DateTime?          @map("consent_recorded_at")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
@@ -528,6 +543,7 @@ model Lead {
   @@index([organizationId, createdAt])
   @@index([organizationId, assignedUserId, createdAt])
   @@index([organizationId, primarySource])
+  @@index([organizationId, primaryEmail])
   @@map("leads")
 }
 

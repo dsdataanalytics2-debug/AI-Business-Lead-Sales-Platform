@@ -45,6 +45,7 @@ import { ErrorCodes } from '@leadmate/shared';
 import { app } from '../app.js';
 import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
   const ORG_A_ID = '33333333-3333-3333-3333-333333333301';
@@ -201,6 +202,8 @@ describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repA1Id,
         name: 'Evergreen Diagnostics',
         normalizedName: 'evergreen diagnostics',
         category: 'Diagnostic Center',
@@ -227,6 +230,8 @@ describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
 
   afterAll(async () => {
     await cleanupDatabase();
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({
       where: { id: { in: [ORG_A_ID, ORG_B_ID] } }
@@ -319,6 +324,10 @@ describe('M3 Step 7: Comprehensive End-to-End CRM Workflows', () => {
 
   describe('Workflow B: SALES_MANAGER Leadership Journey', () => {
     it('executes full managerial workflow with assignment, stage management, notes, and task lifecycle', async () => {
+      // Precondition: the lead starts unassigned so assignment records LEAD_ASSIGNED.
+      // (Workflow A pre-assigns it because sales executives only reach assigned leads.)
+      await prisma.lead.update({ where: { id: testLeadAId }, data: { assignedUserId: null } });
+
       // 1. Load Assignee Directory
       const assigneesRes = await request(app)
         .get('/api/v1/leads/assignees')

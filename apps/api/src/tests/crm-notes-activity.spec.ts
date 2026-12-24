@@ -26,6 +26,7 @@ import { ErrorCodes } from '@leadmate/shared';
 import { app } from '../app.js';
 import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', () => {
   const ORG_A_ID = '33333333-3333-3333-3333-333333333301';
@@ -184,6 +185,8 @@ describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', 
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repAId,
         name: 'Banani Specialty Hospital',
         normalizedName: 'banani specialty hospital',
         category: 'Hospital',
@@ -210,6 +213,8 @@ describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', 
 
   afterAll(async () => {
     await cleanupDatabase();
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({});
   });
@@ -462,6 +467,9 @@ describe('M3 Step 4: CRM Notes & Activity Timeline API & Service Verification', 
    * ----------------------------------------------------------------- */
   describe('6. Read Activity Timeline', () => {
     it('returns unified CRM activity timeline in descending chronological order with actor details', async () => {
+      // Precondition: the lead starts unassigned so step 1 records LEAD_ASSIGNED.
+      await prisma.lead.update({ where: { id: testLeadAId }, data: { assignedUserId: null } });
+
       // 1. Assign lead (Activity: LEAD_ASSIGNED)
       await request(app)
         .patch(`/api/v1/leads/${testLeadAId}/assignment`)

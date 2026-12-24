@@ -165,6 +165,8 @@ describe('M5 Step 6: Frontend Sales Assistant API Client Flow & State Transition
     const lead = await prisma.lead.create({
       data: {
         organizationId: orgId,
+        // The sales executive (repUser) may only reach assigned leads.
+        assignedUserId: repUserId,
         name: 'Delta Digital Enterprise',
         normalizedName: 'delta digital enterprise',
         category: 'Information Technology',

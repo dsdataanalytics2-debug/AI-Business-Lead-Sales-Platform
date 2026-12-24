@@ -1,5 +1,21 @@
 # LeadMate Progress Tracking
 
+## Last session summary (2026-12-24, second session)
+- Security/deploy hardening: sales-executive lead scoping (lists + 403 on foreign leads), login limiter counts failures only, suppression gates on drafts/demos/outreach stages, WON verifier = session user, Meta/TikTok lead webhooks without fallback secrets, AI and product-analysis routes need LEADS_WRITE, CSV export escapes formula cells and skips suppressed buyers, `API_HOST`/`TRUST_PROXY` settings, production refuses an invalid encryption key, `npm run db:migrate:deploy|status`.
+- Contacts: website enrichment follows Impressum/Kontakt pages and decodes obfuscated emails; mission "Save to CRM" keeps website-found emails with evidence (`POST /sales-missions/:id/buyers/:buyerId/save-to-crm`); bounded discovery enrichment (4 parallel, 30 s budget).
+- Own lists: `POST /api/v1/leads` (manual add) and `POST /api/v1/leads/import` (CSV) with source note, lawful basis, consent note, ISO-2 country, duplicate/suppression report, optional MX check; web page `/leads/import`. Migration `20261224120000_add_lead_import_provenance_and_lawful_basis` (additive).
+- Email via Hostinger SMTP: `OUTREACH_EMAIL_PROVIDER=smtp` (nodemailer), footer + signed unsubscribe link + one-click headers, Redis daily cap, public `/api/v1/unsubscribe`, read-only IMAP bounce reader (imapflow) that fails deliveries and suppresses dead addresses. Single-send only; bulk campaigns still deferred.
+- Deploy runbook: `docs/ops/hostinger-vps-deploy.md` (systemd, nginx, certbot, Postgres/Redis without Docker, SPF/DKIM/DMARC).
+- Owner to do: sign off the AUTH and suppression changes; generate production keys (`CREDENTIAL_ENCRYPTION_KEY` in the dev .env is not valid base64); start Redis locally for the 2 Redis-only suites; decide on a bulk-campaign milestone (needs an amendment to hard rule 2.1.7).
+- Still open: OAuth work in progress (uncommitted, not touched), ESLint not installed, dependency advisories, test DB drift on `data_source_configs.is_active`, reply detection from IMAP, a reconciler for deliveries stuck in QUEUED/PROCESSING.
+
+## Previous session summary (2026-12-24)
+- Fixed 5 critical issues from the full-app review: sample data reachable in production; opt-outs not blocking outreach; website analyzer failing on Node 20+ (pinned DNS lookup shape); Products/Sales Missions screens reading wrong response shapes; production API/worker start unable to load workspace packages.
+- Test hygiene: suites that wipe all users now first delete rows that RESTRICT user deletion (`apps/api/src/tests/helpers/user-dependent-cleanup.ts`); the two suites that leaked data now clean up their own organization.
+- Verified: typecheck passes; full suite 2475 passed / 1 failed / 33 skipped — remaining failures need Redis, which was not running at the end of the session.
+- Owner to do: run `npm run db:backfill-suppression` once per environment; confirm the suppression approach (sign-off area); start Redis and re-run tests.
+- Still open (not in this fix): sales-executive lead scoping, Meta lead webhook placeholder secret, missing suppression checks on drafts/demos/stage moves, unfinished OAuth work (uncommitted), ESLint not installed, dependency advisories.
+
 ## Active Milestone: M8 — Buyer Discovery + Contact Enrichment + Dashboard Providers ⏳ IN PROGRESS
 - **Status:** IN PROGRESS
 - **Base Checkpoint:** `f4d6c5b1e749f5d07c1437654d868e2f3774cc27` (`docs(m7): close team and analytics milestone`)

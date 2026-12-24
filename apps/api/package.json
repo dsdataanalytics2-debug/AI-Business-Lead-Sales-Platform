@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node ../../node_modules/tsx/dist/cli.mjs watch src/server.ts",
     "build": "node ../../node_modules/typescript/bin/tsc",
-    "start": "node dist/server.js",
+    "start": "node ../../node_modules/tsx/dist/cli.mjs src/server.ts",
     "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit",
     "test": "node ../../node_modules/vitest/vitest.mjs run"
   },
@@ -27,6 +27,7 @@
     "ioredis": "^5.5.0",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
+    "tsx": "^4.19.3",
     "zod": "^3.24.2"
   },
   "devDependencies": {
@@ -36,7 +37,6 @@
     "@types/node": "^22.13.9",
     "@types/supertest": "^6.0.2",
     "supertest": "^7.0.0",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.7"
   }

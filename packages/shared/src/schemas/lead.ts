@@ -194,3 +194,73 @@ export const duplicateResultSchema = z.object({
 });
 
 export type DuplicateResult = z.infer<typeof duplicateResultSchema>;
+
+/* =========================================================
+ * Own contact lists: manual create & CSV import
+ * ========================================================= */
+
+/** Lawful basis recorded for contacting a lead (mirrors Prisma enum LawfulBasis). */
+export const LAWFUL_BASIS_VALUES = ['UNKNOWN', 'CONSENT', 'LEGITIMATE_INTEREST', 'EXISTING_CUSTOMER'] as const;
+export const lawfulBasisSchema = z.enum(LAWFUL_BASIS_VALUES);
+export type LawfulBasis = z.infer<typeof lawfulBasisSchema>;
+
+const isoCountrySchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}$/, 'Country must be a 2-letter ISO code (e.g. DE, FR, GB)'));
+
+/** POST /api/v1/leads — add one business the owner already knows. */
+export const leadCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name is required').max(200),
+    category: z.string().trim().max(120).optional(),
+    email: z.string().trim().max(320).optional(),
+    phone: z.string().trim().max(40).optional(),
+    website: z.string().trim().max(500).optional(),
+    city: z.string().trim().max(120).optional(),
+    address: z.string().trim().max(300).optional(),
+    country: isoCountrySchema,
+    sourceNote: z.string().trim().min(1, 'Say where this contact came from').max(300),
+    lawfulBasis: lawfulBasisSchema.default('UNKNOWN'),
+    consentNote: z.string().trim().max(500).optional()
+  })
+  .strict();
+export type LeadCreateRequest = z.infer<typeof leadCreateRequestSchema>;
+
+export const LEAD_IMPORT_MAX_CSV_CHARS = 1024 * 1024;
+
+/** POST /api/v1/leads/import — import the owner's own CSV list. */
+export const leadImportRequestSchema = z
+  .object({
+    csv: z.string().min(1, 'CSV is empty').max(LEAD_IMPORT_MAX_CSV_CHARS, 'CSV is larger than 1 MB'),
+    defaultCountry: isoCountrySchema.optional(),
+    defaultCategory: z.string().trim().max(120).optional(),
+    sourceNote: z.string().trim().min(1, 'Say where this list came from').max(300),
+    lawfulBasis: lawfulBasisSchema.default('UNKNOWN'),
+    consentNote: z.string().trim().max(500).optional(),
+    /** Look up MX records and skip emails whose domain cannot receive mail. */
+    checkMx: z.boolean().default(false),
+    /** Validate and report only; create nothing. */
+    dryRun: z.boolean().default(false)
+  })
+  .strict();
+export type LeadImportRequest = z.infer<typeof leadImportRequestSchema>;
+
+export interface LeadImportRowIssue {
+  /** 1-based data row number (header is row 0). */
+  row: number;
+  reason: string;
+  existingLeadId?: string;
+}
+
+export interface LeadImportReport {
+  dryRun: boolean;
+  totalRows: number;
+  created: number;
+  createdLeadIds: string[];
+  duplicates: LeadImportRowIssue[];
+  rejected: LeadImportRowIssue[];
+  /** Columns recognised in the header, e.g. { name: 0, email: 1 }. */
+  columns: Record<string, number>;
+}

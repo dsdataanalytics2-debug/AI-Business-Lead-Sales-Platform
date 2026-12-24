@@ -29,6 +29,7 @@ import { ErrorCodes } from '@leadmate/shared';
 import { app } from '../app.js';
 import { hashPassword, hashSessionToken } from '../lib/crypto.js';
 import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('M3 Step 4: CRM Stage Movement API & Service Verification', () => {
   const ORG_A_ID = '33333333-3333-3333-3333-333333333301';
@@ -187,6 +188,8 @@ describe('M3 Step 4: CRM Stage Movement API & Service Verification', () => {
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repAId,
         name: 'Dhanmondi Dental Clinic',
         normalizedName: 'dhanmondi dental clinic',
         category: 'Dentistry',
@@ -213,6 +216,8 @@ describe('M3 Step 4: CRM Stage Movement API & Service Verification', () => {
 
   afterAll(async () => {
     await cleanupDatabase();
+    // Rows that RESTRICT user deletion (left by any suite) must go first.
+    await deleteUserDependentRows(prisma);
     await prisma.user.deleteMany({});
     await prisma.organization.deleteMany({});
   });

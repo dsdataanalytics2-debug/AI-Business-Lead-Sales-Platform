@@ -32,7 +32,8 @@ salesMissionRouter.post(
 salesMissionRouter.post(
   '/analyze-product',
   requireAuth,
-  requirePermission(Permissions.LEADS_READ),
+  // Paid AI call: needs write access, not read-only.
+  requirePermission(Permissions.LEADS_WRITE),
   aiProductAnalysisRateLimiter,
   salesMissionController.analyzeDirect
 );
@@ -183,6 +184,14 @@ salesMissionRouter.post(
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
   outreachGovernanceController.transitionConversionStage
+);
+
+// Save a buyer to the CRM (creates/merges the lead, keeps website-found emails)
+salesMissionRouter.post(
+  '/:missionId/buyers/:buyerId/save-to-crm',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  salesMissionController.saveBuyerToCrm
 );
 
 // Suppression (Do-Not-Contact)

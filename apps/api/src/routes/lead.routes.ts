@@ -3,6 +3,8 @@
  *
  * Exposes:
  * - GET /api/v1/leads
+ * - POST /api/v1/leads (manual add)
+ * - POST /api/v1/leads/import (CSV import)
  * - GET /api/v1/leads/:id
  * - PATCH /api/v1/leads/:id
  * - POST /api/v1/leads/:id/contacts
@@ -14,6 +16,7 @@ import { Router } from 'express';
 import { Permissions } from '@leadmate/shared';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/rbac.js';
+import { requireAssignedLeadAccess } from '../middleware/lead-access.js';
 import { analyzeRateLimiter, salesAssistantRateLimiter } from '../middleware/rate-limiter.js';
 import { leadController } from '../controllers/lead.controller.js';
 import { onlinePresenceController } from '../controllers/online-presence.controller.js';
@@ -32,11 +35,28 @@ leadRouter.get(
   leadController.listLeads
 );
 
+// POST /api/v1/leads -> Add one business from the owner's own contacts
+leadRouter.post(
+  '/',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  leadController.createLead
+);
+
+// POST /api/v1/leads/import -> Import the owner's own CSV contact list
+leadRouter.post(
+  '/import',
+  requireAuth,
+  requirePermission(Permissions.LEADS_WRITE),
+  leadController.importLeads
+);
+
 // GET /api/v1/leads/:id/analysis -> Get lead online presence analysis
 leadRouter.get(
   '/:id/analysis',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   onlinePresenceController.getAnalysis
 );
 
@@ -46,6 +66,7 @@ leadRouter.post(
   requireAuth,
   analyzeRateLimiter,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   onlinePresenceController.analyzeLead
 );
 
@@ -62,6 +83,7 @@ leadRouter.get(
   '/:id',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   leadController.getLead
 );
 
@@ -70,6 +92,7 @@ leadRouter.post(
   '/:id/demo',
   requireAuth,
   requirePermission(Permissions.DEMOS_GENERATE),
+  requireAssignedLeadAccess,
   demoWebsiteController.requestDemo
 );
 
@@ -78,6 +101,7 @@ leadRouter.get(
   '/:id/demo',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   demoWebsiteController.getDemo
 );
 
@@ -86,6 +110,7 @@ leadRouter.post(
   '/:id/demo/regenerate',
   requireAuth,
   requirePermission(Permissions.DEMOS_GENERATE),
+  requireAssignedLeadAccess,
   demoWebsiteController.regenerateDemo
 );
 
@@ -94,6 +119,7 @@ leadRouter.post(
   '/:id/demo/expire',
   requireAuth,
   requirePermission(Permissions.DEMOS_MANAGE),
+  requireAssignedLeadAccess,
   demoWebsiteController.expireDemo
 );
 
@@ -102,6 +128,7 @@ leadRouter.post(
   '/:id/demo/remove',
   requireAuth,
   requirePermission(Permissions.DEMOS_MANAGE),
+  requireAssignedLeadAccess,
   demoWebsiteController.removeDemo
 );
 
@@ -110,6 +137,7 @@ leadRouter.patch(
   '/:id/assignment',
   requireAuth,
   requirePermission(Permissions.LEADS_ASSIGN),
+  requireAssignedLeadAccess,
   leadController.updateAssignment
 );
 
@@ -118,6 +146,7 @@ leadRouter.patch(
   '/:id/crm-stage',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   leadController.updateCrmStage
 );
 
@@ -126,6 +155,7 @@ leadRouter.get(
   '/:id/notes',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   leadController.listNotes
 );
 
@@ -134,6 +164,7 @@ leadRouter.post(
   '/:id/notes',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   leadController.addNote
 );
 
@@ -142,6 +173,7 @@ leadRouter.get(
   '/:id/activities',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   leadController.listActivities
 );
 
@@ -150,6 +182,7 @@ leadRouter.patch(
   '/:id',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   leadController.updateLead
 );
 
@@ -158,6 +191,7 @@ leadRouter.post(
   '/:id/contacts',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   leadController.addContact
 );
 
@@ -166,6 +200,7 @@ leadRouter.post(
   '/:id/follow-ups',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   followUpController.createFollowUp
 );
 
@@ -174,6 +209,7 @@ leadRouter.get(
   '/:id/follow-ups',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   followUpController.listFollowUps
 );
 
@@ -182,6 +218,7 @@ leadRouter.patch(
   '/:id/follow-ups/:followUpId',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   followUpController.updateFollowUp
 );
 
@@ -190,6 +227,7 @@ leadRouter.post(
   '/:id/follow-ups/:followUpId/complete',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   followUpController.completeFollowUp
 );
 
@@ -198,6 +236,7 @@ leadRouter.post(
   '/:id/follow-ups/:followUpId/cancel',
   requireAuth,
   requirePermission(Permissions.LEADS_WRITE),
+  requireAssignedLeadAccess,
   followUpController.cancelFollowUp
 );
 
@@ -207,6 +246,7 @@ leadRouter.post(
   requireAuth,
   salesAssistantRateLimiter,
   requirePermission(Permissions.SALES_ASSISTANT_GENERATE),
+  requireAssignedLeadAccess,
   salesAssistantController.generateDraft
 );
 
@@ -215,6 +255,7 @@ leadRouter.get(
   '/:id/sales-assistant/drafts',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   salesAssistantController.listDrafts
 );
 
@@ -223,6 +264,7 @@ leadRouter.get(
   '/:id/sales-assistant/drafts/:draftId',
   requireAuth,
   requirePermission(Permissions.LEADS_READ),
+  requireAssignedLeadAccess,
   salesAssistantController.getDraft
 );
 
@@ -231,6 +273,7 @@ leadRouter.post(
   '/:id/sales-assistant/drafts/:draftId/approve',
   requireAuth,
   requirePermission(Permissions.SALES_ASSISTANT_REVIEW),
+  requireAssignedLeadAccess,
   salesAssistantController.approveDraft
 );
 
@@ -239,6 +282,7 @@ leadRouter.post(
   '/:id/sales-assistant/drafts/:draftId/reject',
   requireAuth,
   requirePermission(Permissions.SALES_ASSISTANT_REVIEW),
+  requireAssignedLeadAccess,
   salesAssistantController.rejectDraft
 );
 

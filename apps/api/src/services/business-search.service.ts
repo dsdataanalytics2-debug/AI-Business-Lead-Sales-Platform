@@ -50,6 +50,36 @@ import { GEMINI_PROVIDER_KEY } from '@leadmate/ai';
 import { datasourceSettingsService } from './datasource-settings.service.js';
 import { z } from 'zod';
 
+/**
+ * Providers that serve built-in sample (fixture) data rather than real businesses.
+ * They are useful offline in development and tests, but their records must never
+ * reach real users, so they are refused when NODE_ENV is production.
+ */
+const FIXTURE_PROVIDER_NAMES = new Set(['MOCK', 'PUBLIC_DIRECTORY', 'PUBLIC_RFQ']);
+
+function canonicalProviderName(name: string): string {
+  return name.toUpperCase().trim().replace(/-/g, '_');
+}
+
+export function isFixtureProvider(name: string): boolean {
+  return FIXTURE_PROVIDER_NAMES.has(canonicalProviderName(name));
+}
+
+export function isFixtureDataAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production';
+}
+
+function assertFixtureProviderAllowed(name: string): void {
+  if (isFixtureProvider(name) && !isFixtureDataAllowed()) {
+    throw new AppError(
+      ErrorCodes.SOURCE_NOT_APPROVED,
+      `Datasource provider "${name}" serves sample data only and is disabled in production.`,
+      undefined,
+      { provider: name }
+    );
+  }
+}
+
 export interface BusinessSearchRequestContext {
   organizationId: string;
   userId: string;
@@ -206,8 +236,9 @@ export class BusinessSearchService {
         }
       }
 
-      // 3. Fallback to Mock fixtures if both yielded 0 results in development / test offline environments
-      if (rawResults.length === 0) {
+      // 3. Fallback to Mock fixtures if both yielded 0 results — development / test only.
+      // In production an empty result stays empty: sample businesses must never look real.
+      if (rawResults.length === 0 && isFixtureDataAllowed()) {
         try {
           const mockProvider = getProvider('MOCK');
           rawResults = await mockProvider.search(
@@ -248,6 +279,7 @@ export class BusinessSearchService {
         }
       );
     } else {
+      assertFixtureProviderAllowed(requestedProvider);
       let provider;
       try {
         provider = getProvider(requestedProvider);
@@ -481,7 +513,8 @@ export class BusinessSearchService {
     context: BusinessSearchRequestContext
   ): Promise<SaveLeadResult> {
     const { organizationId, userId, correlationId } = context;
-    const providerName = input.provider.toUpperCase().trim().replace(/-/g, '_');
+    const providerName = canonicalProviderName(input.provider);
+    assertFixtureProviderAllowed(providerName);
 
     // 1. Resolve Provider
     let provider;

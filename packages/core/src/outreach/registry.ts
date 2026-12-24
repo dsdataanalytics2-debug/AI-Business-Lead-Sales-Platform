@@ -22,12 +22,19 @@ import {
   type ResendEmailProviderConfig,
   type ResendEmailFetchFn
 } from './resend-email-provider.js';
+import {
+  SMTP_EMAIL_PROVIDER_NAME,
+  SmtpEmailDeliveryProvider,
+  type SmtpEmailProviderConfig,
+  type SmtpTransport
+} from './smtp-email-provider.js';
 
 export const OutreachDeliveryProviderName = {
   MOCK_WHATSAPP: MOCK_WHATSAPP_PROVIDER_NAME,
   META_WHATSAPP: META_WHATSAPP_PROVIDER_NAME,
   MOCK_EMAIL: MOCK_EMAIL_PROVIDER_NAME,
-  RESEND_EMAIL: RESEND_EMAIL_PROVIDER_NAME
+  RESEND_EMAIL: RESEND_EMAIL_PROVIDER_NAME,
+  SMTP_EMAIL: SMTP_EMAIL_PROVIDER_NAME
 } as const;
 
 export type OutreachDeliveryProviderName =
@@ -67,11 +74,19 @@ export interface ResendEmailRegistryOptions {
   clock?: () => Date;
 }
 
+export interface SmtpEmailRegistryOptions {
+  config: SmtpEmailProviderConfig;
+  transport: SmtpTransport;
+  clock?: () => Date;
+  consumeDailyQuota?: () => Promise<boolean>;
+}
+
 export interface DefaultRegistryOptions {
   whatsAppOptions?: MockDeliveryProviderOptions;
   emailOptions?: MockDeliveryProviderOptions;
   metaWhatsAppOptions?: MetaWhatsAppRegistryOptions;
   resendEmailOptions?: ResendEmailRegistryOptions;
+  smtpEmailOptions?: SmtpEmailRegistryOptions;
 }
 
 /**
@@ -93,7 +108,19 @@ export class DefaultOutreachDeliveryProviderRegistry implements OutreachDelivery
       this.registerProvider(new MockWhatsAppDeliveryProvider(options.whatsAppOptions));
     }
 
-    if (options.resendEmailOptions) {
+    if (options.resendEmailOptions && options.smtpEmailOptions) {
+      throw new Error('Configure one email provider: resend or smtp, not both');
+    }
+    if (options.smtpEmailOptions) {
+      this.registerProvider(
+        new SmtpEmailDeliveryProvider({
+          config: options.smtpEmailOptions.config,
+          transport: options.smtpEmailOptions.transport,
+          clock: options.smtpEmailOptions.clock,
+          consumeDailyQuota: options.smtpEmailOptions.consumeDailyQuota
+        })
+      );
+    } else if (options.resendEmailOptions) {
       this.registerProvider(
         new ResendEmailDeliveryProvider({
           config: options.resendEmailOptions.config,

@@ -43,7 +43,7 @@ export class ConversionTrackingService {
         );
       }
 
-      const { dealValue, currency, closedAt, notes, verifiedByUserId } = input.wonEvidence;
+      const { dealValue, currency, closedAt, notes } = input.wonEvidence;
 
       if (!dealValue || Number(dealValue) <= 0) {
         throw new BadRequestError('Stage transition to WON rejected: dealValue must be a positive number.');
@@ -59,9 +59,6 @@ export class ConversionTrackingService {
           'Stage transition to WON rejected: notes must contain at least 10 characters explaining deal outcome.'
         );
       }
-      if (!verifiedByUserId || !verifiedByUserId.trim()) {
-        throw new BadRequestError('Stage transition to WON rejected: verifiedByUserId is required.');
-      }
     }
 
     // 2. STRICT LOST INVARIANT: Standard loss reason required
@@ -75,12 +72,18 @@ export class ConversionTrackingService {
 
     const previousStage = buyer.conversionStage;
 
+    // The verifier is always the authenticated caller, never a client-supplied id.
+    const wonEvidence =
+      targetStage === 'WON' && input.wonEvidence
+        ? { ...input.wonEvidence, verifiedByUserId: context.userId }
+        : null;
+
     // 3. Update SalesMissionBuyer
     const updated = await prisma.salesMissionBuyer.update({
       where: { id: buyer.id },
       data: {
         conversionStage: targetStage,
-        conversionWonEvidence: targetStage === 'WON' ? (input.wonEvidence as any) : null,
+        conversionWonEvidence: (wonEvidence as any),
         conversionLostReason: targetStage === 'LOST' ? input.lostReason : null,
         conversionLostAt: targetStage === 'LOST' ? new Date() : null
       }
@@ -93,7 +96,7 @@ export class ConversionTrackingService {
         salesMissionBuyerId: buyer.id,
         fromStage: previousStage,
         toStage: targetStage,
-        evidence: targetStage === 'WON' ? (input.wonEvidence as any) : null,
+        evidence: (wonEvidence as any),
         userId: context.userId,
         notes: input.notes || (targetStage === 'LOST' ? `Marked LOST: ${input.lostReason}` : null)
       }

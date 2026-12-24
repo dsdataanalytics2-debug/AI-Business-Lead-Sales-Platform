@@ -164,6 +164,7 @@ export class DemoWebsiteController {
       const demos = await demoWebsiteService.listDemoWebsites({
         organizationId: req.user!.organizationId,
         userId: req.user!.id,
+        role: req.user!.role,
         correlationId: String(req.id || 'unknown')
       });
 

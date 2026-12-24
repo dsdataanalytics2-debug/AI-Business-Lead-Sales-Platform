@@ -19,6 +19,9 @@ import {
   outreachDeliveryWorker,
   createOutreachDeliveryWorker
 } from './workers/outreach-delivery.worker.js';
+import { startSmtpBouncePoller } from './workers/smtp-bounce-poller.js';
+import { workerEnv } from './config/env.js';
+import { createRedisConnection } from './config/redis.js';
 
 export {
   createMaintenanceQueue,
@@ -59,9 +62,29 @@ async function startWorker() {
     'LeadMate Worker is running and ready to process jobs'
   );
 
+  let stopBouncePoller: (() => void) | null = null;
+  if (workerEnv.OUTREACH_EMAIL_PROVIDER === 'smtp' && workerEnv.IMAP_HOST) {
+    const fromDomain = (workerEnv.SMTP_FROM_EMAIL ?? '').split('@')[1] ?? '';
+    stopBouncePoller = startSmtpBouncePoller({
+      imap: {
+        host: workerEnv.IMAP_HOST,
+        port: workerEnv.IMAP_PORT,
+        user: workerEnv.IMAP_USER || workerEnv.SMTP_USER || '',
+        pass: workerEnv.IMAP_PASS || workerEnv.SMTP_PASS || '',
+        mailbox: workerEnv.IMAP_MAILBOX
+      },
+      ownDomain: fromDomain,
+      intervalMs: workerEnv.IMAP_POLL_INTERVAL_MS,
+      redis: createRedisConnection({ name: 'smtp-bounce-poller' }),
+      lockKey: `${REDIS_PREFIX}:smtp-bounce-poller:lock`
+    });
+    logger.info({ intervalMs: workerEnv.IMAP_POLL_INTERVAL_MS }, 'SMTP bounce poller started (read-only IMAP)');
+  }
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down worker gracefully...');
     try {
+      stopBouncePoller?.();
       await maintenanceWorker.close();
       await maintenanceQueue.close();
       await outreachDeliveryWorker.close();
@@ -78,8 +101,10 @@ async function startWorker() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-// Start worker only when executed directly as main script
-const isMain = process.argv[1] && process.argv[1].endsWith('index.ts');
+// Start worker only when executed directly as the entry script (src/index.ts via tsx,
+// or a compiled dist/index.js) — not when imported by tests or other modules.
+const entryScript = process.argv[1] ?? '';
+const isMain = /[\\/](src|dist)[\\/]index\.(ts|js)$/.test(entryScript);
 if (isMain) {
   startWorker().catch((err) => {
     logger.fatal({ error: err.message }, 'Failed to start LeadMate Worker');

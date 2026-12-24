@@ -165,6 +165,30 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return ((data as ApiSuccessResponse<T>)?.data !== undefined ? (data as ApiSuccessResponse<T>).data : data) as T;
 }
 
+interface PagedMeta {
+  total?: number;
+  page?: number;
+  totalPages?: number;
+}
+
+function toPagedMeta(meta: PagedMeta | undefined, data: unknown): { total: number; page: number; totalPages: number } {
+  const fallbackTotal = Array.isArray(data) ? data.length : 0;
+  return {
+    total: meta?.total ?? fallbackTotal,
+    page: meta?.page ?? 1,
+    totalPages: meta?.totalPages ?? 1
+  };
+}
+
+/**
+ * For client methods whose callers read `res.data`: keeps the API's { data } envelope.
+ * (`request()` unwraps `data`, which made those callers read `undefined`.)
+ */
+async function dataEnvelope<T = any>(path: string, options: RequestInit = {}): Promise<{ data: T }> {
+  const { data } = await requestEnvelope<T>(path, options);
+  return { data };
+}
+
 async function requestEnvelope<T, M = Record<string, unknown>>(
   path: string,
   options: RequestInit = {}
@@ -730,6 +754,15 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ enabled })
     }),
+  disconnectProvider: (provider: string): Promise<{ success: boolean; status: DataSourceCardStatus }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/disconnect`, {
+      method: 'POST'
+    }),
+  syncInboundLeads: (provider: string, missionId?: string): Promise<{ success: boolean; count: number; missionId: string; message: string }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/sync-leads`, {
+      method: 'POST',
+      body: JSON.stringify({ missionId })
+    }),
 
   // Demos Catalog
   getDemos: async (options: RequestInit = {}): Promise<{ data: DemoCatalogItem[] }> => {
@@ -813,7 +846,9 @@ export const apiClient = {
     if (query?.category) params.set('category', query.category);
     if (query?.status) params.set('status', query.status);
     const qs = params.toString();
-    return request(`/products${qs ? `?${qs}` : ''}`);
+    return requestEnvelope<ProductDto[], PagedMeta>(`/products${qs ? `?${qs}` : ''}`).then(
+      ({ data, meta }) => ({ products: Array.isArray(data) ? data : [], ...toPagedMeta(meta, data) })
+    );
   },
   createProduct: (data: CreateProductInput): Promise<ProductDto> =>
     request('/products', {
@@ -837,7 +872,9 @@ export const apiClient = {
     if (query?.productId) params.set('productId', query.productId);
     if (query?.status) params.set('status', query.status);
     const qs = params.toString();
-    return request(`/sales-missions${qs ? `?${qs}` : ''}`);
+    return requestEnvelope<SalesMissionDetailDto[], PagedMeta>(`/sales-missions${qs ? `?${qs}` : ''}`).then(
+      ({ data, meta }) => ({ missions: Array.isArray(data) ? data : [], ...toPagedMeta(meta, data) })
+    );
   },
   createSalesMission: (data: CreateSalesMissionInput): Promise<SalesMissionDetailDto> =>
     request('/sales-missions', {
@@ -879,57 +916,65 @@ export const apiClient = {
 
   // Sub-Phase C: Outreach Governance & Conversion Tracking
   generateOutreachDraft: (missionId: string, buyerId: string, input: { channel?: string; language?: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/drafts`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/drafts`, {
       method: 'POST',
       body: JSON.stringify(input)
     }),
   listOutreachDrafts: (missionId: string, buyerId: string): Promise<{ data: any[] }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/drafts`),
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/drafts`),
   editOutreachDraft: (missionId: string, draftId: string, input: { subject?: string | null; body: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}`, {
       method: 'PATCH',
       body: JSON.stringify(input)
     }),
   submitDraftForApproval: (missionId: string, draftId: string): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/submit-approval`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/submit-approval`, {
       method: 'POST'
     }),
   approveOutreachDraft: (missionId: string, draftId: string): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/approve`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/approve`, {
       method: 'POST'
     }),
   rejectOutreachDraft: (missionId: string, draftId: string, input: { rejectionReason: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/reject`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/reject`, {
       method: 'POST',
       body: JSON.stringify(input)
     }),
   markDraftReadyForDispatch: (missionId: string, draftId: string): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/ready-for-dispatch`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/drafts/${encodeURIComponent(draftId)}/ready-for-dispatch`, {
       method: 'POST'
     }),
   processBuyerReply: (missionId: string, buyerId: string, input: { content: string; channel?: string; senderPhone?: string; senderEmail?: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/replies`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/replies`, {
       method: 'POST',
       body: JSON.stringify(input)
     }),
   transitionBuyerStage: (missionId: string, buyerId: string, input: { stage: string; wonEvidence?: any; lostReason?: string; notes?: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/conversion-stage`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/conversion-stage`, {
       method: 'POST',
       body: JSON.stringify(input)
     }),
+  createLead: (input: Record<string, unknown>): Promise<{ data: { leadId: string } }> =>
+    dataEnvelope('/leads', { method: 'POST', body: JSON.stringify(input) }),
+  importLeads: (input: Record<string, unknown>): Promise<{ data: import('@leadmate/shared').LeadImportReport }> =>
+    dataEnvelope('/leads/import', { method: 'POST', body: JSON.stringify(input) }),
+  saveBuyerToCrm: (missionId: string, buyerId: string): Promise<{ data: { leadId: string; action: string; emailsAdded: number } }> =>
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/save-to-crm`, {
+      method: 'POST'
+    }),
   suppressBuyer: (missionId: string, buyerId: string, input?: { reason?: string }): Promise<{ data: any }> =>
-    request(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/suppress`, {
+    dataEnvelope(`/sales-missions/${encodeURIComponent(missionId)}/buyers/${encodeURIComponent(buyerId)}/suppress`, {
       method: 'POST',
       body: JSON.stringify(input || {})
     }),
   getSalesDashboardAnalytics: (): Promise<{ data: DashboardSalesKpisDto }> =>
-    request('/sales-missions/analytics/dashboard'),
+    dataEnvelope('/sales-missions/analytics/dashboard'),
   getProductAnalytics: (productId: string): Promise<{ data: ProductAnalyticsDto }> =>
-    request(`/sales-missions/analytics/products/${encodeURIComponent(productId)}`),
+    dataEnvelope(`/sales-missions/analytics/products/${encodeURIComponent(productId)}`),
   getSourceAnalytics: (): Promise<{ data: SourceEffectivenessDto[] }> =>
-    request('/sales-missions/analytics/sources'),
+    dataEnvelope('/sales-missions/analytics/sources'),
   getDiscoveryRecommendations: (productId?: string): Promise<{ data: RecommendationResponseDto }> =>
-    request(`/sales-missions/analytics/recommendations${productId ? `?productId=${encodeURIComponent(productId)}` : ''}`)
+    dataEnvelope(`/sales-missions/analytics/recommendations${productId ? `?productId=${encodeURIComponent(productId)}` : ''}`)
 };
 
 

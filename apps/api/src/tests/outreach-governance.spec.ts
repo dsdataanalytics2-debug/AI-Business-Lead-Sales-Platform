@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import prisma from '@leadmate/db';
 import { outreachDraftService } from '../services/outreach-draft.service.js';
 import { replyProcessingService } from '../services/reply-processing.service.js';
@@ -6,6 +6,7 @@ import { conversionTrackingService } from '../services/conversion-tracking.servi
 import { suppressionService } from '../services/suppression.service.js';
 import { salesMissionService } from '../services/sales-mission.service.js';
 import { SalesMissionGoal, SalesMissionStatus } from '@leadmate/shared';
+import { deleteUserDependentRows } from './helpers/user-dependent-cleanup.js';
 
 describe('OutreachGovernance & Conversion Tracking (Sub-Phase C)', () => {
   let org: any;
@@ -13,6 +14,14 @@ describe('OutreachGovernance & Conversion Tracking (Sub-Phase C)', () => {
   let mission: any;
   let product: any;
   let buyer: any;
+
+  afterEach(async () => {
+    // Each test creates its own organization; remove it so approved drafts do not
+    // linger and block other suites from deleting users (FK RESTRICT on approver).
+    if (!org) return;
+    await deleteUserDependentRows(prisma, org.id);
+    await prisma.organization.deleteMany({ where: { id: org.id } });
+  });
 
   beforeEach(async () => {
     org = await prisma.organization.create({
@@ -411,6 +420,25 @@ describe('OutreachGovernance & Conversion Tracking (Sub-Phase C)', () => {
       expect(events).toHaveLength(1);
       expect(events[0].toStage).toBe('WON');
       expect(events[0].userId).toBe(user.id);
+    });
+
+    it('records the authenticated caller as WON verifier, ignoring a client-supplied id', async () => {
+      const res = await conversionTrackingService.transitionStage(
+        buyer.id,
+        {
+          stage: 'WON',
+          wonEvidence: {
+            dealValue: 1200,
+            currency: 'BDT',
+            closedAt: new Date(),
+            notes: 'Signed order confirmed by phone with the owner',
+            verifiedByUserId: 'current-user-operator'
+          }
+        },
+        { organizationId: org.id, userId: user.id }
+      );
+
+      expect(res.buyer.conversionWonEvidence.verifiedByUserId).toBe(user.id);
     });
 
     it('requires standard loss reason when marking stage as LOST', async () => {

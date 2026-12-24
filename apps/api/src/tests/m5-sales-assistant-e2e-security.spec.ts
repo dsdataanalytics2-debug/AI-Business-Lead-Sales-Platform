@@ -230,6 +230,8 @@ describe('M5 Step 6: Comprehensive Sales Assistant E2E & Security Hardening', ()
     const leadA = await prisma.lead.create({
       data: {
         organizationId: ORG_A_ID,
+        // Sales executives may only access assigned leads.
+        assignedUserId: repAId,
         name: 'Bengal IT Solutions Ltd',
         normalizedName: 'bengal it solutions ltd',
         category: 'Software & Technology',
@@ -790,6 +792,8 @@ describe('M5 Step 6: Comprehensive Sales Assistant E2E & Security Hardening', ()
       const leadA2 = await prisma.lead.create({
         data: {
           organizationId: ORG_A_ID,
+          // Sales executives may only access assigned leads.
+          assignedUserId: repAId,
           name: 'Bengal Logistics Ltd',
           normalizedName: 'bengal logistics ltd',
           category: 'Logistics',

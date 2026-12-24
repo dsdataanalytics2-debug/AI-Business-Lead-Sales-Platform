@@ -198,6 +198,7 @@ export class OutreachDraftService {
       {
         id: draft.salesMissionBuyer.id,
         phone: draft.salesMissionBuyer.phone,
+        email: (draft.salesMissionBuyer.enrichedContacts as any[])?.find((c) => c.type === 'EMAIL')?.value || null,
         website: draft.salesMissionBuyer.website,
         businessName: draft.salesMissionBuyer.businessName,
         city: draft.salesMissionBuyer.city
@@ -277,6 +278,7 @@ export class OutreachDraftService {
       {
         id: draft.salesMissionBuyer.id,
         phone: draft.salesMissionBuyer.phone,
+        email: (draft.salesMissionBuyer.enrichedContacts as any[])?.find((c) => c.type === 'EMAIL')?.value || null,
         website: draft.salesMissionBuyer.website,
         businessName: draft.salesMissionBuyer.businessName,
         city: draft.salesMissionBuyer.city

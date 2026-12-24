@@ -20,14 +20,22 @@ import { campaignRouter } from './routes/campaign.routes.js';
 import { datasourceSettingsRouter } from './routes/datasource-settings.routes.js';
 import { metaWhatsAppWebhookRouter } from './routes/meta-webhook.routes.js';
 import { resendEmailWebhookRouter } from './routes/resend-webhook.routes.js';
+import { metaLeadAdsWebhookRouter, tiktokLeadGenWebhookRouter } from './routes/social-lead-webhook.routes.js';
 import { locationRouter } from './routes/location.routes.js';
 import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
+import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
 export function createApp(): Express {
   const app = express();
+
+  // Reverse proxy awareness (nginx on the VPS). Without this, req.ip is the
+  // proxy address for every visitor, which breaks per-IP rate limiting.
+  if (env.TRUST_PROXY !== undefined) {
+    app.set('trust proxy', env.TRUST_PROXY);
+  }
 
   // 1. Production-safe security headers
   app.use(
@@ -59,6 +67,8 @@ export function createApp(): Express {
   // Dedicated Webhook routes (provider-specific routes with dedicated raw-body parsing)
   app.use('/api/v1/webhooks/meta/whatsapp', metaWhatsAppWebhookRouter);
   app.use('/api/v1/webhooks/resend/email', resendEmailWebhookRouter);
+  app.use('/api/v1/webhooks/meta/leads', metaLeadAdsWebhookRouter);
+  app.use('/api/v1/webhooks/tiktok/leads', tiktokLeadGenWebhookRouter);
 
   // Application body parsing (normal JSON parser for application routes, WITHOUT rawBody attachment)
   app.use(express.json({ limit: '2mb' }));
@@ -83,6 +93,7 @@ export function createApp(): Express {
   app.use('/api/v1/settings/ai-models', aiSettingsRouter);
   app.use('/api/v1/locations', locationRouter);
   app.use('/api/v1/ai', aiRouter);
+  app.use('/api/v1/unsubscribe', unsubscribeRouter);
 
 
   // 404 handler

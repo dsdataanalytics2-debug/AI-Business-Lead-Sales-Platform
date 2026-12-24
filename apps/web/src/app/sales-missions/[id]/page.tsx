@@ -52,6 +52,7 @@ import {
 } from '@leadmate/shared';
 import { AppShell } from '@/components/layout/app-shell';
 import { apiClient } from '@/lib/api-client';
+import { buildCsv, downloadCsv } from '@/lib/csv';
 
 export default function SalesMissionDetailPage() {
   const params = useParams();
@@ -65,6 +66,7 @@ export default function SalesMissionDetailPage() {
   // Filter & Search
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
 
   // Action states
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -87,9 +89,9 @@ export default function SalesMissionDetailPage() {
   const [rejectReason, setRejectReason] = useState<string>('');
   const [stageModalOpen, setStageModalOpen] = useState(false);
   const [selectedStage, setSelectedStage] = useState<string>('CONTACTED');
-  const [wonDealValue, setWonDealValue] = useState<string>('50000');
+  const [wonDealValue, setWonDealValue] = useState<string>('');
   const [wonCurrency, setWonCurrency] = useState<string>('BDT');
-  const [wonNotes, setWonNotes] = useState<string>('Bulk purchase for commercial retail stocking');
+  const [wonNotes, setWonNotes] = useState<string>('');
   const [lostReason, setLostReason] = useState<string>('PRICE_HIGH');
   const [testReplyText, setTestReplyText] = useState<string>('');
   const [testReplyResult, setTestReplyResult] = useState<any | null>(null);
@@ -215,8 +217,7 @@ export default function SalesMissionDetailPage() {
           dealValue: Number(wonDealValue),
           currency: wonCurrency,
           closedAt: new Date(),
-          notes: wonNotes,
-          verifiedByUserId: 'current-user-operator'
+          notes: wonNotes
         };
       } else if (selectedStage === 'LOST') {
         lostReasonVal = lostReason;
@@ -289,11 +290,8 @@ export default function SalesMissionDetailPage() {
   const handleSaveToCrm = async (buyer: SalesMissionBuyerDto) => {
     setSavingLeadId(buyer.id);
     try {
-      // Save lead using business search save lead endpoint
-      await apiClient.businessSearch.saveLead({
-        externalId: buyer.externalBusinessId,
-        provider: buyer.provider
-      });
+      // Saves the lead server-side, copies website-found emails and marks the buyer saved.
+      await apiClient.saveBuyerToCrm(missionId, buyer.id);
 
       // Optimistically update buyer status locally
       if (mission) {
@@ -319,27 +317,22 @@ export default function SalesMissionDetailPage() {
   const handleExportCsv = () => {
     if (!mission?.buyers || mission.buyers.length === 0) return;
 
+    // Opted-out / suppressed buyers never leave the system in an export.
+    const exportable = mission.buyers.filter((b) => !b.isSuppressed);
     const headers = ['Business Name', 'Category', 'Address', 'City', 'Phone', 'Website', 'Matched Category', 'Provider', 'Status'];
-    const rows = mission.buyers.map((b) => [
-      `"${b.businessName.replace(/"/g, '""')}"`,
-      `"${(b.category || '').replace(/"/g, '""')}"`,
-      `"${(b.address || '').replace(/"/g, '""')}"`,
-      `"${(b.city || '').replace(/"/g, '""')}"`,
-      `"${b.phone || ''}"`,
-      `"${b.website || ''}"`,
-      `"${b.matchedBuyerCategory || ''}"`,
-      `"${b.provider}"`,
-      `"${b.status}"`
+    const rows = exportable.map((b) => [
+      b.businessName,
+      b.category,
+      b.address,
+      b.city,
+      b.phone,
+      b.website,
+      b.matchedBuyerCategory,
+      b.provider,
+      b.status
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `mission-${mission.id}-buyers.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`mission-${mission.id}-buyers.csv`, buildCsv(headers, rows));
   };
 
   const buyers = mission?.buyers || [];
@@ -356,7 +349,14 @@ export default function SalesMissionDetailPage() {
       (statusFilter === 'POTENTIAL' && b.status === MissionBuyerStatus.POTENTIAL) ||
       (statusFilter === 'DISQUALIFIED' && b.status === MissionBuyerStatus.DISQUALIFIED);
 
-    return matchesSearch && matchesStatus;
+    const matchesSource =
+      sourceFilter === 'ALL' ||
+      (sourceFilter === 'DISCOVERY' && !['facebook-lead-ads', 'tiktok-lead-gen'].includes(b.provider)) ||
+      (sourceFilter === 'FACEBOOK' && b.provider.startsWith('facebook')) ||
+      (sourceFilter === 'TIKTOK' && b.provider.startsWith('tiktok')) ||
+      (sourceFilter === 'INBOUND' && ['facebook-lead-ads', 'tiktok-lead-gen'].includes(b.provider));
+
+    return matchesSearch && matchesStatus && matchesSource;
   });
 
   return (
@@ -761,6 +761,18 @@ export default function SalesMissionDetailPage() {
                     <option value="SAVED_TO_CRM">Saved to CRM</option>
                     <option value="DISQUALIFIED">Disqualified</option>
                   </select>
+
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className="px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-slate-300 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="ALL">All Sources</option>
+                    <option value="DISCOVERY">Discovery Results</option>
+                    <option value="INBOUND">All Inbound Leads</option>
+                    <option value="FACEBOOK">Facebook Leads</option>
+                    <option value="TIKTOK">TikTok Leads</option>
+                  </select>
                 </div>
               </div>
 
@@ -881,6 +893,25 @@ export default function SalesMissionDetailPage() {
                                   <ChevronDown className="w-3 h-3 ml-0.5" />
                                 )}
                               </button>
+                            )}
+
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono border ${
+                                buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen'
+                                  ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30'
+                                  : 'bg-slate-900 text-slate-400 border-slate-800'
+                              }`}
+                            >
+                              <span>Src: {buyer.provider}</span>
+                              {(buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen') && (
+                                <span className="font-semibold text-cyan-400">· INBOUND</span>
+                              )}
+                            </span>
+
+                            {(buyer.provider === 'facebook-lead-ads' || buyer.provider === 'tiktok-lead-gen') && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                                Review: Inbound (Uncontacted)
+                              </span>
                             )}
                           </div>
 

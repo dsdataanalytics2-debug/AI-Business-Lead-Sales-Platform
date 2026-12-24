@@ -77,6 +77,7 @@ export function createOutreachDeliveryProcessor(
 }
 
 import { workerEnv } from '../config/env.js';
+import { createNodemailerTransport, createRedisDailyQuota } from '../providers/smtp-transport.js';
 import {
   createDefaultOutreachDeliveryProviderRegistry,
   type OutreachDeliveryProviderRegistry
@@ -85,8 +86,9 @@ import {
 export function createWorkerProviderRegistry(): OutreachDeliveryProviderRegistry | undefined {
   const isMeta = workerEnv.OUTREACH_WHATSAPP_PROVIDER === 'meta';
   const isResend = workerEnv.OUTREACH_EMAIL_PROVIDER === 'resend';
+  const isSmtp = workerEnv.OUTREACH_EMAIL_PROVIDER === 'smtp';
 
-  if (!isMeta && !isResend) {
+  if (!isMeta && !isResend && !isSmtp) {
     return undefined;
   }
 
@@ -114,6 +116,34 @@ export function createWorkerProviderRegistry(): OutreachDeliveryProviderRegistry
               baseUrl: workerEnv.RESEND_API_BASE_URL,
               timeoutMs: workerEnv.RESEND_TIMEOUT_MS
             }
+          }
+        }
+      : {}),
+    ...(isSmtp
+      ? {
+          smtpEmailOptions: {
+            config: {
+              fromEmail: workerEnv.SMTP_FROM_EMAIL!,
+              fromName: workerEnv.SMTP_FROM_NAME,
+              replyTo: workerEnv.SMTP_REPLY_TO,
+              footerText: workerEnv.EMAIL_FOOTER_TEXT!,
+              unsubscribeBaseUrl: workerEnv.PUBLIC_API_URL!,
+              unsubscribeSecret: workerEnv.UNSUBSCRIBE_TOKEN_SECRET!
+            },
+            transport: createNodemailerTransport({
+              host: workerEnv.SMTP_HOST!,
+              port: workerEnv.SMTP_PORT,
+              secure: workerEnv.SMTP_SECURE,
+              user: workerEnv.SMTP_USER!,
+              pass: workerEnv.SMTP_PASS!,
+              timeoutMs: workerEnv.SMTP_TIMEOUT_MS
+            }),
+            consumeDailyQuota: createRedisDailyQuota(
+              createRedisConnection({ name: 'smtp-daily-quota' }),
+              workerEnv.SMTP_FROM_EMAIL!,
+              workerEnv.SMTP_DAILY_LIMIT,
+              REDIS_PREFIX
+            )
           }
         }
       : {})

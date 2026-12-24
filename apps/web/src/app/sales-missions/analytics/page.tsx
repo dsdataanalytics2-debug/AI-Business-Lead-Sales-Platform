@@ -155,7 +155,7 @@ export default function SalesMissionsAnalyticsPage() {
       ]);
 
       setKpis(kpisRes.data);
-      setSources(sourcesRes.data);
+      setSources(Array.isArray(sourcesRes.data) ? sourcesRes.data : []);
       setRecommendations(recsRes.data);
       const prodsList = prodsRes.products || [];
       setProducts(prodsList);
