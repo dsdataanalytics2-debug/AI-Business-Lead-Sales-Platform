@@ -1,0 +1,82 @@
+import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import {
+  createEmailCampaignSchema,
+  updateEmailCampaignSchema,
+  addEmailCampaignRecipientsSchema,
+  approveEmailCampaignSchema,
+  listEmailCampaignRecipientsQuerySchema
+} from '@leadmate/shared';
+import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
+
+const uuid = z.string().uuid();
+
+function ctx(req: Request): EmailCampaignContext {
+  return { organizationId: req.user!.organizationId, userId: req.user!.id };
+}
+
+type Handler = (req: Request, res: Response) => Promise<void>;
+const wrap =
+  (handler: Handler) =>
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+export const emailCampaignController = {
+  list: wrap(async (req, res) => {
+    res.status(200).json({ data: await emailCampaignService.list(ctx(req)) });
+  }),
+
+  create: wrap(async (req, res) => {
+    const input = createEmailCampaignSchema.parse(req.body);
+    res.status(201).json({ data: await emailCampaignService.create(input, ctx(req)) });
+  }),
+
+  get: wrap(async (req, res) => {
+    res.status(200).json({ data: await emailCampaignService.get(uuid.parse(req.params.id), ctx(req)) });
+  }),
+
+  update: wrap(async (req, res) => {
+    const input = updateEmailCampaignSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.update(uuid.parse(req.params.id), input, ctx(req)) });
+  }),
+
+  listRecipients: wrap(async (req, res) => {
+    const query = listEmailCampaignRecipientsQuerySchema.parse(req.query);
+    const result = await emailCampaignService.listRecipients(uuid.parse(req.params.id), query, ctx(req));
+    res.status(200).json({
+      data: result.recipients,
+      meta: { total: result.total, page: result.page, totalPages: result.totalPages }
+    });
+  }),
+
+  addRecipients: wrap(async (req, res) => {
+    const input = addEmailCampaignRecipientsSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.addRecipients(uuid.parse(req.params.id), input.leadIds, ctx(req)) });
+  }),
+
+  removeRecipient: wrap(async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const recipientId = uuid.parse(req.params.recipientId);
+    res.status(200).json({ data: await emailCampaignService.removeRecipient(id, recipientId, ctx(req)) });
+  }),
+
+  preview: wrap(async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const recipientId = uuid.parse(req.params.recipientId);
+    res.status(200).json({ data: await emailCampaignService.preview(id, recipientId, ctx(req)) });
+  }),
+
+  review: wrap(async (req, res) => {
+    res.status(200).json({ data: await emailCampaignService.review(uuid.parse(req.params.id), ctx(req)) });
+  }),
+
+  approve: wrap(async (req, res) => {
+    const input = approveEmailCampaignSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.approve(uuid.parse(req.params.id), input, ctx(req)) });
+  })
+};

@@ -17,6 +17,7 @@ import { dashboardRouter } from './routes/dashboard.routes.js';
 import { leadRouter } from './routes/lead.routes.js';
 import { demoRouter } from './routes/demo.routes.js';
 import { demoLibraryRouter } from './routes/demo-library.routes.js';
+import { emailCampaignRouter } from './routes/email-campaign.routes.js';
 import { campaignRouter } from './routes/campaign.routes.js';
 import { datasourceSettingsRouter } from './routes/datasource-settings.routes.js';
 import { metaWhatsAppWebhookRouter } from './routes/meta-webhook.routes.js';
@@ -91,6 +92,7 @@ export function createApp(): Express {
   app.use('/api/v1/demos', demoRouter);
   app.use('/api/v1/demo-library', demoLibraryRouter);
   app.use('/api/v1/campaigns', campaignRouter);
+  app.use('/api/v1/email-campaigns', emailCampaignRouter);
   app.use('/api/v1/settings/data-sources', datasourceSettingsRouter);
   app.use('/api/v1/settings/ai-models', aiSettingsRouter);
   app.use('/api/v1/locations', locationRouter);
