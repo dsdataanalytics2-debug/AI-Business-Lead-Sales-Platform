@@ -118,7 +118,9 @@ shows clicks as "clicked a link", not as proof a person read the email.
 
 **Replies.** The IMAP mailbox reader (the same read-only poller as bounces: every `IMAP_POLL_INTERVAL_MS`, default 10 minutes; mail from the last 3 days)
 treats every message that is not a bounce report as a possible reply. Match order: a Message-ID of ours
-(`<uuid@sending-domain>`) in `In-Reply-To` / `References` (HEADER), else the sender address equals
+(`<uuid@sending-domain>`) in `In-Reply-To` / `References` (HEADER), or the id Amazon SES put there instead
+(SES overrides our Message-ID; its id comes from the SMTP answer `250 Ok <id>` and is stored as
+`provider_message_id`), else the sender address equals
 the address of a campaign email sent in the last 30 days (SENDER). Mail from our own domain is ignored.
 A reply is stored once per (organization, Message-ID) with the text without the quoted earlier email.
 A reply stops the sequence: contact `REPLIED` (no further follow-ups, queued ones are skipped), the

@@ -40,7 +40,7 @@ export function createNodemailerTransport(settings: SmtpTransportSettings): Smtp
         messageId: message.messageId,
         headers: { ...message.headers }
       });
-      return { messageId: info.messageId, accepted: info.accepted, rejected: info.rejected };
+      return { messageId: info.messageId, accepted: info.accepted, rejected: info.rejected, response: info.response };
     }
   };
 }

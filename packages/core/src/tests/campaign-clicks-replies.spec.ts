@@ -10,8 +10,9 @@ import {
   verifyCampaignClickToken,
   MAX_TRACKED_LINKS
 } from '../campaigns/campaign-links.js';
-import { referencedCampaignMessageIds } from '../campaigns/campaign-replies.js';
+import { referencedCampaignMessageIds, referencedSesMessageIds } from '../campaigns/campaign-replies.js';
 import { computeCampaignApprovalHash } from '../campaigns/campaign-approval.js';
+import { sesMessageIdFromResponse } from '../outreach/smtp-email-provider.js';
 import { decodeMimeWords, parseMailMessage, stripQuotedReply } from '../outreach/mail-message-parser.js';
 
 const SECRET = deriveCampaignClickSecret('u'.repeat(40));
@@ -142,6 +143,22 @@ describe('mail parser', () => {
 
   it('decodes encoded words (B and Q)', () => {
     expect(decodeMimeWords('=?ISO-8859-1?Q?R=E9ponse_rapide?=')).toBe('Réponse rapide');
+  });
+});
+
+describe('Amazon SES message ids', () => {
+  const SES_ID = '0102019a1b2c3d4e-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0-000000';
+
+  it('reads the id from the SMTP answer of SES, not of other mail servers', () => {
+    expect(sesMessageIdFromResponse(`250 Ok ${SES_ID}`)).toBe(SES_ID);
+    expect(sesMessageIdFromResponse('250 2.0.0 Ok: queued as 4XyZ1234567890abcdef')).toBeNull();
+    expect(sesMessageIdFromResponse(undefined)).toBeNull();
+  });
+
+  it('finds it in reply headers whatever the domain; our own ids are not SES ids', () => {
+    expect(
+      referencedSesMessageIds({ inReplyTo: [`<${SES_ID}@eu-central-1.amazonses.com>`], references: [`<${MSG}@ours.example>`, '<short@x.example>'] })
+    ).toEqual([SES_ID]);
   });
 });
 

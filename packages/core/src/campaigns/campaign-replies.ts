@@ -5,13 +5,15 @@
  * stored but do not stop anything.
  *
  * Matching, in order:
- * 1. HEADER: In-Reply-To / References name `<message-id@our-sending-domain>`.
+ * 1. HEADER: In-Reply-To / References name `<message-id@our-sending-domain>`, or
+ *    the id Amazon SES put on the email instead (stored when it was sent).
  * 2. SENDER: the reply comes from an address we emailed in the last 30 days
  *    (some mail programs drop the reply headers).
  */
 import { createHash } from 'node:crypto';
 import defaultPrisma, { type PrismaClient } from '@leadmate/db';
 import { stripQuotedReply, type ParsedMailMessage } from '../outreach/mail-message-parser.js';
+import { SES_MESSAGE_ID_RE } from '../outreach/smtp-email-provider.js';
 import { campaignMessageIdFromHeader } from './campaign-events.js';
 
 const SENDER_MATCH_DAYS = 30;
@@ -39,6 +41,20 @@ export function referencedCampaignMessageIds(mail: Pick<ParsedMailMessage, 'inRe
   return ids;
 }
 
+/**
+ * Ids in the form Amazon SES uses, from In-Reply-To and References. SES replaces
+ * our Message-ID, so replies name its id. The domain is not checked (AWS does not
+ * document it); the long random id must equal one stored for an email we sent.
+ */
+export function referencedSesMessageIds(mail: Pick<ParsedMailMessage, 'inReplyTo' | 'references'>): string[] {
+  const ids: string[] = [];
+  for (const ref of [...mail.inReplyTo, ...[...mail.references].reverse()]) {
+    const local = ref.slice(1, ref.lastIndexOf('@'));
+    if (local.length <= 100 && SES_MESSAGE_ID_RE.test(local) && !ids.includes(local)) ids.push(local);
+  }
+  return ids.slice(0, 50);
+}
+
 function fallbackMessageId(mail: ParsedMailMessage): string {
   const digest = createHash('sha256')
     .update([mail.fromEmail ?? '', mail.date?.toISOString() ?? '', mail.subject ?? '', mail.text.slice(0, 500)].join('\n'))
@@ -60,9 +76,13 @@ export async function recordCampaignReply(
 
   let matchedBy: 'HEADER' | 'SENDER' = 'HEADER';
   const ids = referencedCampaignMessageIds(mail, ownDomain);
-  let message = ids.length
+  const sesIds = referencedSesMessageIds(mail);
+  let message = ids.length || sesIds.length
     ? await prisma.emailCampaignMessage.findFirst({
-        where: { id: { in: ids }, status: { in: LEFT_MAILBOX } },
+        where: {
+          OR: [{ id: { in: ids } }, { providerMessageId: { in: sesIds } }],
+          status: { in: LEFT_MAILBOX }
+        },
         orderBy: { sentAt: 'desc' },
         select: { id: true, organizationId: true, campaignId: true, recipientId: true }
       })

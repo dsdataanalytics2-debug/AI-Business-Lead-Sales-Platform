@@ -138,7 +138,7 @@ describe('SMTP bounce poller', () => {
     ].join('\r\n');
     const summary = await processBounceSources([reply], { ownDomain: 'acme.example', prisma: prisma as any, processor: {} as any });
     expect(summary).toMatchObject({ scanned: 1, bounces: 0, campaignReplies: 1, repliesStoppedFollowUps: 1 });
-    expect(lookups[0].id).toEqual({ in: [MSG] });
+    expect(lookups[0].OR).toContainEqual({ id: { in: [MSG] } });
     expect(stored).toEqual([
       expect.objectContaining({
         campaignId: 'c-1',

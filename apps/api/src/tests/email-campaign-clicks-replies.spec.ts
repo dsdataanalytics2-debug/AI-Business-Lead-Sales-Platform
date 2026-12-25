@@ -259,6 +259,27 @@ describe('Email campaign clicks and replies (M10 step D)', () => {
     expect(dto.counts.byStatus.REPLIED).toBe(1);
   });
 
+  it('matches a reply by the id Amazon SES put on the email, from another address', async () => {
+    const id = await runningCampaign('SES id', [await mkLead()]);
+    const e = engine(() => WED_0930);
+    const sesId = '0102019a1b2c3d4e-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0-000000';
+    const send = e.provider.send.bind(e.provider);
+    e.provider.send = async (input) => ({ ...(await send(input)), replacedMessageId: sesId });
+    await e.scheduler.tick();
+    await e.drain();
+    const msg = await prisma.emailCampaignMessage.findFirstOrThrow({ where: { campaignId: id } });
+    expect(msg.providerMessageId).toBe(sesId);
+
+    const res = await recordCampaignReply(
+      parseMailMessage(
+        ['From: assistant@other.example', 'Subject: Re: Hello', 'Message-ID: <ses-reply@other.example>', `In-Reply-To: <${sesId}@eu-central-1.amazonses.com>`, '', 'Please call us.'].join('\r\n')
+      ),
+      { ownDomain: DOMAIN, now: at(WED_0930, DAY) }
+    );
+    expect(res).toEqual({ matched: true, created: true, stopped: true });
+    expect((await prisma.emailCampaignReply.findFirstOrThrow({ where: { campaignId: id } })).matchedBy).toBe('HEADER');
+  });
+
   it('matches a reply without reply headers by the sender, and ignores strangers and our own mail', async () => {
     const lead = await mkLead();
     const id = await runningCampaign('Sender match', [lead]);

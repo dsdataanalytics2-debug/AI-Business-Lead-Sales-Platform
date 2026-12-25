@@ -37,6 +37,8 @@ export interface SmtpSendInfo {
   readonly messageId?: string;
   readonly accepted?: ReadonlyArray<unknown>;
   readonly rejected?: ReadonlyArray<unknown>;
+  /** Last server response, e.g. "250 Ok 0102018f...-000000" from Amazon SES. */
+  readonly response?: string;
 }
 
 /** Minimal transport contract (nodemailer's Transporter satisfies it). */
@@ -95,6 +97,18 @@ export function validateSmtpEmailConfig(config: SmtpEmailProviderConfig): void {
   if (!config.unsubscribeSecret || config.unsubscribeSecret.length < UNSUBSCRIBE_SECRET_MIN_LENGTH) {
     throw new Error(`SMTP email configuration error: unsubscribeSecret must be at least ${UNSUBSCRIBE_SECRET_MIN_LENGTH} characters`);
   }
+}
+
+/** Shape of an Amazon SES message id: at least five groups, long first group. */
+export const SES_MESSAGE_ID_RE = /^[0-9A-Za-z]{10,}(?:-[0-9A-Za-z]+){5,}$/;
+
+/**
+ * Amazon SES overrides the Message-ID header we send and answers DATA with
+ * "250 Ok <its message id>". Returns that id, or null for other mail servers.
+ */
+export function sesMessageIdFromResponse(response: string | null | undefined): string | null {
+  const m = /^250 Ok (\S{20,100})\s*$/i.exec((response ?? '').trim());
+  return m && SES_MESSAGE_ID_RE.test(m[1]) ? m[1] : null;
 }
 
 /** Strips CR/LF so header values cannot inject extra headers. */
@@ -190,10 +204,12 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       });
     }
 
+    const sesMessageId = sesMessageIdFromResponse(info?.response);
     return {
       providerName: this.name,
       providerMessageId: (info?.messageId && String(info.messageId).trim()) || message.messageId,
-      acceptedAt: this.clock()
+      acceptedAt: this.clock(),
+      ...(sesMessageId ? { replacedMessageId: sesMessageId } : {})
     };
   }
 

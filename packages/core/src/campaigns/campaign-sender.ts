@@ -186,7 +186,7 @@ export class CampaignMessageSender {
         subject: rendered.subject,
         body: sendBody
       });
-      await this.markSent(message, campaign.steps, result.providerName, result.providerMessageId, this.clock());
+      await this.markSent(message, campaign.steps, result.providerName, result.replacedMessageId ?? result.providerMessageId, this.clock());
       return { messageId, outcome: 'SENT' };
     } catch (err) {
       return this.handleError(err, message, campaign, now);

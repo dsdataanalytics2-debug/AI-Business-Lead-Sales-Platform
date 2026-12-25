@@ -74,6 +74,12 @@ export interface OutreachProviderSendResult {
 
   /** Timestamp when upstream provider acknowledged acceptance */
   readonly acceptedAt: Date;
+
+  /**
+   * Set when the mail service replaces our Message-ID header with its own id
+   * (Amazon SES does). Replies then name this id, not ours.
+   */
+  readonly replacedMessageId?: string;
 }
 
 /**
