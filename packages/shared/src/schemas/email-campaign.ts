@@ -325,3 +325,61 @@ export interface EmailCampaignReviewDto {
   canApprove: boolean;
   problems: string[];
 }
+
+/** M10 step F: campaign report. "Contacts" are counted once, however often they clicked or replied. */
+export interface EmailCampaignReportRow {
+  contacted: number;
+  clicked: number;
+  replied: number;
+  unsubscribed: number;
+  bounced: number;
+}
+
+export interface EmailCampaignReportDto {
+  campaignId: string;
+  name: string;
+  status: EmailCampaignStatus;
+  timezone: string;
+  trackClicks: boolean;
+  startedAt: string | Date | null;
+  completedAt: string | Date | null;
+  totals: EmailCampaignReportRow & {
+    contacts: number;
+    /** Emails that left the mailbox, follow-ups included. */
+    emailsSent: number;
+    complained: number;
+    failed: number;
+    autoReplies: number;
+    /** Replies still waiting for an answer. */
+    openReplies: number;
+  };
+  steps: { stepNumber: number; subject: string; sent: number; bounced: number; clicked: number; replied: number }[];
+  /** Per day in the campaign time zone (YYYY-MM-DD). */
+  days: { date: string; sent: number; clicked: number; replied: number }[];
+  links: { url: string; clicks: number; contacts: number }[];
+  topics: { topic: string; replies: number }[];
+  countries: ({ country: string } & EmailCampaignReportRow)[];
+}
+
+export type EmailCampaignTimelineType =
+  | 'ADDED'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'CLICKED'
+  | 'BOUNCED'
+  | 'COMPLAINED'
+  | 'FAILED'
+  | 'SKIPPED'
+  | 'REPLIED'
+  | 'AUTO_REPLY'
+  | 'ANSWERED'
+  | 'UNSUBSCRIBED';
+
+export interface EmailCampaignTimelineDto {
+  recipientId: string;
+  leadId: string;
+  businessName: string;
+  email: string | null;
+  status: string;
+  events: { type: EmailCampaignTimelineType; at: string | Date; title: string; detail: string | null }[];
+}

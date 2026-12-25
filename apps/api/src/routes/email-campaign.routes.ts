@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { Permissions } from '@leadmate/shared';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/rbac.js';
+import { campaignExportRateLimiter } from '../middleware/rate-limiter.js';
 import { emailCampaignController as c } from '../controllers/email-campaign.controller.js';
 
 export const emailCampaignRouter = Router();
@@ -20,6 +21,10 @@ emailCampaignRouter.get('/:id/recipients', ...manage, c.listRecipients);
 emailCampaignRouter.post('/:id/recipients', ...manage, c.addRecipients);
 emailCampaignRouter.delete('/:id/recipients/:recipientId', ...manage, c.removeRecipient);
 emailCampaignRouter.get('/:id/recipients/:recipientId/preview', ...manage, c.preview);
+// Report (step F). The CSV holds contact data, so it needs the export permission too.
+emailCampaignRouter.get('/:id/report', ...manage, c.report);
+emailCampaignRouter.get('/:id/report.csv', ...manage, requirePermission(Permissions.LEADS_EXPORT), campaignExportRateLimiter, c.exportReport);
+emailCampaignRouter.get('/:id/recipients/:recipientId/timeline', ...manage, c.timeline);
 // Runs every recipient check and returns the hash the approver must send back.
 emailCampaignRouter.post('/:id/review', ...manage, c.review);
 

@@ -13,7 +13,7 @@ allowed country and caps. Sending is through AWS SES (SMTP); replies come to a H
 | C | Sending engine: BullMQ scheduler, warm-up and daily caps, send window, pause/resume/stop, auto-pause on bounces, SES events over SNS | done |
 | D | Tracking: signed click links, reply detection over IMAP (Message-ID match), stop follow-ups on reply/unsubscribe/bounce | done |
 | E | Reply inbox, AI reply drafts, approve-to-send | done |
-| F | Campaign report: sent, bounced, clicked, replied, unsubscribed, per-contact timeline, CSV | planned |
+| F | Campaign report: sent, bounced, clicked, replied, unsubscribed, per-contact timeline, CSV | done |
 
 ## Data model (step B)
 
@@ -174,3 +174,20 @@ it becomes `FAILED` for a person to check. A bounce puts the reply back to `OPEN
 | `POST /:id/answer/approve` | campaigns:manage + outreach:send |
 
 **Web.** Campaigns → Replies: To answer / Answered / Closed, the conversation, the draft and the approval.
+
+## Step F — report
+
+No migration; everything is read from the campaign tables. Routes under `/api/v1/email-campaigns/:id`
+(campaigns:manage):
+
+- `GET /report`: totals, per email, per day in the campaign time zone, per country, top 20 links, reply
+  topics. Contacted, clicked, replied, unsubscribed and bounced count **contacts**, once each; rates are a
+  share of contacted contacts. "Emails sent" counts every email that left the mailbox, follow-ups included.
+- `GET /recipients/:recipientId/timeline`: added, sent, delivered, clicked (first click and count), bounced,
+  complaint, reply, our answer, unsubscribed.
+- `GET /report.csv` (also needs leads:export; audited; 10 a minute): one line per contact, streamed in
+  batches. Contacts on the suppression list have no address in the file. Cells that look like formulas are
+  neutralised.
+
+**Web.** Section 6 Report on a started campaign (numbers, three daily charts, tables, CSV) and *History* per
+contact in section 3. Clicks can be a little too high because some mail filters open links by themselves.

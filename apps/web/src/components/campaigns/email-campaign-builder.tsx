@@ -22,6 +22,7 @@ import {
   type EmailCampaignDto,
   type EmailCampaignRecipientDto,
   type EmailCampaignPreviewDto,
+  type EmailCampaignTimelineDto,
   type EmailCampaignReviewDto,
   type DemoLibraryItemDto,
   type ProductDto,
@@ -44,6 +45,7 @@ import {
   type RecipientFilter
 } from '@/lib/email-campaign-api';
 import { CampaignSendingPanel } from './campaign-sending-panel';
+import { CampaignReportPanel, CampaignTimeline } from './campaign-report-panel';
 
 export const TEMPLATE_VARIABLE_HELP: { name: string; meaning: string }[] = [
   { name: 'business_name', meaning: 'Business name' },
@@ -305,6 +307,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   const [recipients, setRecipients] = useState<EmailCampaignRecipientDto[]>([]);
   const [recipientFilter, setRecipientFilter] = useState<RecipientFilter>('ALL');
   const [preview, setPreview] = useState<EmailCampaignPreviewDto | null>(null);
+  const [timeline, setTimeline] = useState<EmailCampaignTimelineDto | null>(null);
   const [review, setReview] = useState<EmailCampaignReviewDto | null>(null);
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
@@ -757,6 +760,20 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                     )}
                     {r.blockReason && <span className="text-amber-300">{blockReasonLabel(r.blockReason, r.blockDetail)}</span>}
                     <span className="ml-auto flex gap-1.5">
+                      {!editable && (
+                        <button
+                          onClick={() =>
+                            campaign &&
+                            emailCampaignApi
+                              .timeline(campaign.id, r.id)
+                              .then(setTimeline)
+                              .catch((err: any) => setMessage({ type: 'error', text: err?.message || 'Could not load the history' }))
+                          }
+                          className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200"
+                        >
+                          History
+                        </button>
+                      )}
                       <button
                         onClick={() => showPreview(r.id)}
                         className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 flex items-center gap-1"
@@ -780,6 +797,8 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
           </>
         )}
       </section>
+
+      {timeline && <CampaignTimeline timeline={timeline} onClose={() => setTimeline(null)} />}
 
       {preview && (
         <section className={card} aria-labelledby="campaign-preview">
@@ -888,6 +907,11 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
             setMessage({ type: 'ok', text });
           }}
         />
+      )}
+
+      {/* 6. Report */}
+      {campaign && !editable && (
+        <CampaignReportPanel key={campaign.status} campaignId={campaign.id} canExport={hasPermission(Permissions.LEADS_EXPORT)} />
       )}
     </div>
   );

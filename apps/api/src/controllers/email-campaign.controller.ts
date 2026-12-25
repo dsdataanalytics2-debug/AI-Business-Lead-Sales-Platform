@@ -9,6 +9,7 @@ import {
   emailCampaignActionSchema,
   pauseEmailCampaignSchema
 } from '@leadmate/shared';
+import { emailCampaignReportService } from '../services/email-campaign-report.service.js';
 import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
 
 const uuid = z.string().uuid();
@@ -71,6 +72,38 @@ export const emailCampaignController = {
     const id = uuid.parse(req.params.id);
     const recipientId = uuid.parse(req.params.recipientId);
     res.status(200).json({ data: await emailCampaignService.preview(id, recipientId, ctx(req)) });
+  }),
+
+  report: wrap(async (req, res) => {
+    res.status(200).json({ data: await emailCampaignReportService.report(uuid.parse(req.params.id), ctx(req)) });
+  }),
+
+  timeline: wrap(async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const recipientId = uuid.parse(req.params.recipientId);
+    res.status(200).json({ data: await emailCampaignReportService.timeline(id, recipientId, ctx(req)) });
+  }),
+
+  exportReport: wrap(async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const chunks = emailCampaignReportService.exportCsv(id, ctx(req));
+    const first = await chunks.next(); // a missing campaign still answers 404 as JSON
+    res.status(200).set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="campaign-${id}.csv"`,
+      'Cache-Control': 'no-store'
+    });
+    if (!first.done) res.write(first.value);
+    try {
+      for await (const chunk of chunks) {
+        if (res.destroyed) return;
+        res.write(chunk);
+      }
+      res.end();
+    } catch (err) {
+      // Headers are out: break the download instead of ending a half file as if it were complete.
+      res.destroy(err as Error);
+    }
   }),
 
   review: wrap(async (req, res) => {

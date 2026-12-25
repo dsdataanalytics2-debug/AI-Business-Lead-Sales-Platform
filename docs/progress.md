@@ -1,6 +1,14 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — M10 campaign engine, step D)
+## Last session summary (2026-12-25 — M10 campaign engine, steps E and F)
+- Fix to step D: Amazon SES replaces our Message-ID, so replies are matched by the id in the SMTP answer; sender address stays as the fallback.
+- Step E (Campaigns → Replies): reply inbox with topic, AI draft on request, a person edits and approves, the worker sends the answer in the same thread. "Stop" replies suppress the address at once. Migration `20261225200000_email_campaign_answers` applied to dev and test databases.
+- Step F: campaign report (totals, per email, day, country, link, topic), history per contact, CSV download (leads:export, audited, suppressed addresses left out). No migration.
+- Verified: typecheck passes in all workspaces; all 181 test files / 2761 tests pass; web build passes. `apps/web` has 11 specs that use the shared test database: never run them in parallel with the api, worker or db specs.
+- Not verified: real SES sending, the real reply mailbox, real Gemini drafts, a click-through in the browser with a live campaign.
+- Next: owner checks M10 and does the SES setup (`docs/ops/aws-ses-setup.md`); then pull request and deploy to the Hostinger VPS.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step D)
 - Clicks: links in campaign emails are sent as signed `/api/v1/c/<token>` links (per-campaign *Count link clicks*, default on, part of the approval); the redirect counts clicks on the link, email and contact and reads the target from the database. Opens are not tracked.
 - Replies: the IMAP mailbox reader stores replies to campaign emails (matched by our Message-ID, else by sender within 30 days), once each, without the quoted text; a real reply marks the contact Replied and stops the follow-ups; out-of-office answers are stored but do not stop them.
 - Migration `20261225180000_email_campaign_clicks_replies` (no drops). Web: click setting, "Clicked a link" / "Replied" numbers, clicks per contact, Replied filter.

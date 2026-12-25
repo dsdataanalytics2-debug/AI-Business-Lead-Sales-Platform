@@ -274,6 +274,14 @@ export async function campaignReplyDraftRateLimiter(req: Request, res: Response,
 }
 
 /**
+ * Campaign report downloads: 10 per minute per tenant.
+ */
+export async function campaignExportRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-export', key, 10, 60, 'Too many downloads. Please try again in a minute.', req, res, next);
+}
+
+/**
  * Public SES (SNS) webhook: 600 requests/min per IP; each request is also signature-checked.
  */
 export async function sesWebhookRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {

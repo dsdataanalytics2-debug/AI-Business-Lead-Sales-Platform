@@ -3,6 +3,8 @@ import type {
   EmailCampaignRecipientDto,
   EmailCampaignPreviewDto,
   EmailCampaignReviewDto,
+  EmailCampaignReportDto,
+  EmailCampaignTimelineDto,
   UnknownBasisPolicy
 } from '@leadmate/shared';
 import { request } from './api-client';
@@ -50,6 +52,11 @@ export const emailCampaignApi = {
     request<EmailCampaignDto>(`${one(id)}/recipients/${encodeURIComponent(recipientId)}`, { method: 'DELETE' }),
   preview: (id: string, recipientId: string) =>
     request<EmailCampaignPreviewDto>(`${one(id)}/recipients/${encodeURIComponent(recipientId)}/preview`),
+  report: (id: string) => request<EmailCampaignReportDto>(`${one(id)}/report`),
+  timeline: (id: string, recipientId: string) =>
+    request<EmailCampaignTimelineDto>(`${one(id)}/recipients/${encodeURIComponent(recipientId)}/timeline`),
+  /** Opened by the browser itself (login cookie included), so large files are not held in memory. */
+  reportCsvUrl: (id: string) => `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}${one(id)}/report.csv`,
   review: (id: string) => request<EmailCampaignReviewDto>(`${one(id)}/review`, { method: 'POST' }),
   approve: (id: string, reviewHash: string) =>
     request<EmailCampaignDto>(`${one(id)}/approve`, { method: 'POST', body: JSON.stringify({ confirm: true, reviewHash }) }),
