@@ -1,6 +1,15 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — M10 campaign engine, steps E and F)
+## Last session summary (2026-12-25 — M10 browser run, fixes, security updates)
+- A whole campaign was run in the browser (web, API and worker on the test database, mail caught locally, nothing sent out): CSV import, build, approve, start, click, unsubscribe, reply, approved answer, follow-up, report, history, CSV. All checks pass.
+- Fixed from that run: follow-ups now carry In-Reply-To/References, so they join the first email's thread; "Today" no longer drops to 0 when a campaign completes; "0 ready" is hidden after the start.
+- Security updates without major version changes: Next.js 15.2.1 → 15.5.31, plus vite, shell-quote, qs, concurrently, body-parser and other indirect packages. `npm audit` critical went from 7 to 2 (both vitest, tests only).
+- Verified: typecheck passes in all workspaces; all 182 test files / 2763 tests pass; web build passes; the browser run was repeated after the updates.
+- Not verified: real SES sending (including the thread header through SES), the real reply mailbox, real Gemini drafts.
+- Open: major upgrades vitest 5, zod 4, bullmq 6, Next.js 16 and the Prisma tooling advisories; ESLint has a script but is not installed or configured. Do not run plain `npm audit fix`: it would downgrade Prisma.
+- Next: owner does the SES setup (`docs/ops/aws-ses-setup.md`) and merges the open branches; then deploy to the Hostinger VPS and a small real test campaign.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, steps E and F)
 - Fix to step D: Amazon SES replaces our Message-ID, so replies are matched by the id in the SMTP answer; sender address stays as the fallback.
 - Step E (Campaigns → Replies): reply inbox with topic, AI draft on request, a person edits and approves, the worker sends the answer in the same thread. "Stop" replies suppress the address at once. Migration `20261225200000_email_campaign_answers` applied to dev and test databases.
 - Step F: campaign report (totals, per email, day, country, link, topic), history per contact, CSV download (leads:export, audited, suppressed addresses left out). No migration.

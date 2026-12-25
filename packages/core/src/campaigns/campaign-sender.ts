@@ -11,6 +11,7 @@
 import defaultPrisma, { type PrismaClient } from '@leadmate/db';
 import { OutreachChannel } from '@leadmate/shared';
 import type { OutreachDeliveryProvider } from '../outreach/interfaces.js';
+import { SES_MESSAGE_ID_RE } from '../outreach/smtp-email-provider.js';
 import { OutreachDeliveryProviderError, OutreachProviderErrorCode } from '../outreach/errors.js';
 import { checkCampaignRecipient, renderCampaignEmails, type UnknownBasisPolicy } from './campaign-recipient.js';
 import {
@@ -49,6 +50,25 @@ export interface CampaignMessageSenderOptions {
    * for campaigns with trackClicks. Off when not given.
    */
   readonly linkTracking?: { readonly baseUrl: string; readonly secret: string };
+  /** Domain of the Message-ID Amazon SES puts on our emails (sesMessageIdDomain), so follow-ups join the first email. */
+  readonly sesMessageIdDomain?: string;
+}
+
+/**
+ * The Message-ID domain for an SES SMTP host: "email.amazonses.com" in us-east-1, "<region>.amazonses.com" elsewhere.
+ * AWS does not document this form. If it is ever wrong, a follow-up only shows up as a separate email.
+ */
+export function sesMessageIdDomain(smtpHost: string | null | undefined): string | undefined {
+  const region = /^email-smtp(?:-fips)?\.([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/i.exec(smtpHost?.trim() ?? '')?.[1]?.toLowerCase();
+  if (!region) return undefined;
+  return region === 'us-east-1' ? 'email.amazonses.com' : `${region}.amazonses.com`;
+}
+
+/** The Message-ID header an earlier email arrived with, from its stored provider id. */
+export function deliveredMessageIdHeader(providerMessageId: string | null, sesDomain?: string): string | null {
+  if (!providerMessageId) return null;
+  if (/^<[^<>\s]+@[^<>\s]+>$/.test(providerMessageId)) return providerMessageId;
+  return sesDomain && SES_MESSAGE_ID_RE.test(providerMessageId) ? `<${providerMessageId}@${sesDomain}>` : null;
 }
 
 const RECIPIENT_REJECTED: readonly OutreachProviderErrorCode[] = [OutreachProviderErrorCode.RECIPIENT_REJECTED];
@@ -63,6 +83,7 @@ export class CampaignMessageSender {
   private readonly provider: OutreachDeliveryProvider;
   private readonly clock: () => Date;
   private readonly linkTracking?: { readonly baseUrl: string; readonly secret: string };
+  private readonly sesMessageIdDomain?: string;
 
   constructor(options: CampaignMessageSenderOptions) {
     if (!options.provider || options.provider.channel !== OutreachChannel.EMAIL) {
@@ -72,6 +93,7 @@ export class CampaignMessageSender {
     this.provider = options.provider;
     this.clock = options.clock ?? (() => new Date());
     this.linkTracking = options.linkTracking;
+    this.sesMessageIdDomain = options.sesMessageIdDomain;
   }
 
   async send(messageId: string): Promise<CampaignSendResult> {
@@ -176,6 +198,8 @@ export class CampaignMessageSender {
       }
     }
 
+    const thread = message.stepNumber > 1 ? await this.earlierMessageIds(message) : [];
+
     try {
       const result = await this.provider.send({
         channel: OutreachChannel.EMAIL,
@@ -184,13 +208,31 @@ export class CampaignMessageSender {
         recipientNormalized: message.toEmail,
         providerIdempotencyToken: message.id,
         subject: rendered.subject,
-        body: sendBody
+        body: sendBody,
+        ...(thread.length > 0 ? { inReplyTo: thread[thread.length - 1], references: thread } : {})
       });
       await this.markSent(message, campaign.steps, result.providerName, result.replacedMessageId ?? result.providerMessageId, this.clock());
       return { messageId, outcome: 'SENT' };
     } catch (err) {
       return this.handleError(err, message, campaign, now);
     }
+  }
+
+  /** Message-IDs of the emails this contact already got from the campaign, oldest first. */
+  private async earlierMessageIds(message: { campaignId: string; recipientId: string; stepNumber: number }): Promise<string[]> {
+    const earlier = await this.prisma.emailCampaignMessage.findMany({
+      where: {
+        campaignId: message.campaignId,
+        recipientId: message.recipientId,
+        stepNumber: { lt: message.stepNumber },
+        status: { in: ['SENT', 'DELIVERED'] }
+      },
+      orderBy: { stepNumber: 'asc' },
+      select: { providerMessageId: true }
+    });
+    return earlier
+      .map((m) => deliveredMessageIdHeader(m.providerMessageId, this.sesMessageIdDomain))
+      .filter((id): id is string => id !== null);
   }
 
   private async markSent(

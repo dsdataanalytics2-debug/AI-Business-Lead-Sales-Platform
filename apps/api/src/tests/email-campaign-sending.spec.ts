@@ -219,6 +219,12 @@ describe('Email campaign sending (M10 step C)', () => {
     expect((await e.scheduler.tick()).queued).toBe(2);
     expect(await e.drain()).toEqual(['SENT', 'SENT']);
     expect(e.provider.sent.map((s) => (s as { subject: string }).subject).filter((s) => s.startsWith('Re:'))).toHaveLength(2);
+    // Each follow-up joins the thread of the first email to the same contact.
+    for (const followUp of e.provider.sent.slice(2)) {
+      const first = e.provider.sent.slice(0, 2).find((s) => s.recipientNormalized === followUp.recipientNormalized)!;
+      expect(first).not.toHaveProperty('inReplyTo');
+      expect(followUp).toMatchObject({ inReplyTo: `<${first.deliveryId}@send.example>`, references: [`<${first.deliveryId}@send.example>`] });
+    }
 
     const done = await prisma.emailCampaignRecipient.count({ where: { campaignId: id, status: 'COMPLETED', currentStep: 2 } });
     expect(done).toBe(2);
@@ -228,6 +234,8 @@ describe('Email campaign sending (M10 step C)', () => {
 
     const dto = (await request(app).get(`/api/v1/email-campaigns/${id}`).set('Cookie', managerCookie)).body.data;
     expect(dto.sendStats).toMatchObject({ sent: 4, skipped: 1, queued: 0 });
+    // "Today" still counts after the campaign is complete (the test clock is ahead of the real one).
+    expect(dto.sendStats.today).toBe(4);
   });
 
   it('stays inside the window and the daily limit, spread over the day', async () => {

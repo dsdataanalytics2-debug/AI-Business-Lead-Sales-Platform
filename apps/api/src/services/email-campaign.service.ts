@@ -167,7 +167,8 @@ export class EmailCampaignService {
         if (r.status === 'FAILED') stats.failed += n;
         if (r.status === 'SKIPPED') stats.skipped += n;
       }
-      if (c.status === EmailCampaignStatus.RUNNING || c.status === EmailCampaignStatus.PAUSED) {
+      // Also for a campaign that finished or was cancelled today; DRAFT and APPROVED have sent nothing.
+      if (c.status !== EmailCampaignStatus.DRAFT && c.status !== EmailCampaignStatus.APPROVED) {
         const window = sendWindowState(
           { timezone: c.timezone, start: c.sendWindowStart, end: c.sendWindowEnd, days: c.sendDays },
           now

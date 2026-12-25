@@ -123,6 +123,9 @@ treats every message that is not a bounce report as a possible reply. Match orde
 `provider_message_id`), else the sender address equals
 the address of a campaign email sent in the last 30 days (SENDER). Mail from our own domain is ignored.
 A reply is stored once per (organization, Message-ID) with the text without the quoted earlier email.
+Follow-ups carry In-Reply-To/References of the earlier emails to the same contact, so they appear in the
+same thread. The SES Message-ID domain is not documented by AWS: confirm it in the first real test.
+
 A reply stops the sequence: contact `REPLIED` (no further follow-ups, queued ones are skipped), the
 email gets its replied time. Automatic answers (`Auto-Submitted`, `X-Autoreply`, `Precedence:
 bulk/auto_reply`, out-of-office subjects in EN/DE/FR/ES/IT/NL) are stored and flagged but do not stop

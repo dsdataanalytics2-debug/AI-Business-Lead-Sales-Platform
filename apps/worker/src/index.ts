@@ -28,7 +28,7 @@ import {
   resolveCampaignEmailProvider,
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
-import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret } from '@leadmate/core';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
 
@@ -103,6 +103,7 @@ async function startWorker() {
     campaignSendWorker = createCampaignSendWorker({
       sender: new CampaignMessageSender({
         provider: emailProvider,
+        sesMessageIdDomain: sesMessageIdDomain(workerEnv.SMTP_HOST),
         ...(workerEnv.PUBLIC_API_URL && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
           ? {
               linkTracking: {

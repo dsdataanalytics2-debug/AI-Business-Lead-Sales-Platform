@@ -699,7 +699,12 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
         ) : (
           <>
             <p className="text-xs text-slate-300">
-              {campaign.counts.total} contacts: <span className="text-emerald-300">{campaign.counts.ready} ready</span>,{' '}
+              {campaign.counts.total} contacts:{' '}
+              {editable && (
+                <>
+                  <span className="text-emerald-300">{campaign.counts.ready} ready</span>,{' '}
+                </>
+              )}
               <span className="text-amber-300">{campaign.counts.blocked} blocked</span>
             </p>
             {editable && (
