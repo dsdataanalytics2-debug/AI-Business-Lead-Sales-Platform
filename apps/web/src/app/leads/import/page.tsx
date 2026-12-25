@@ -8,10 +8,11 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Loader2, Upload, UserPlus, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
+import { Loader2, Upload, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Permissions, type LeadImportReport } from '@leadmate/shared';
 import { useAuth } from '@/lib/auth-context';
 import { AppShell } from '@/components/layout/app-shell';
+import { ContactsTabs } from '@/components/leads/contacts-tabs';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
 const LAWFUL_BASIS_OPTIONS = [
@@ -70,15 +71,14 @@ export default function LeadImportPage() {
     <AppShell>
       <div className="max-w-5xl mx-auto space-y-6">
         <div>
-          <Link href="/leads" className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1">
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to leads
-          </Link>
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight mt-2">Add your own contacts</h1>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Add your own contacts</h1>
           <p className="text-xs text-slate-400 mt-1">
             Add businesses you already know. Each one keeps where it came from and why you may contact it. Nothing is sent from
             this page.
           </p>
         </div>
+
+        <ContactsTabs active="import" />
 
         {!canWrite ? (
           <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/60 text-xs text-amber-200">

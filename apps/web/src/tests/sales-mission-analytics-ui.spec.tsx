@@ -209,7 +209,7 @@ vi.mock('@/lib/api-client', () => ({
 describe('SalesMissionsAnalyticsPage UI', () => {
   it('renders the header and zero-external-call guarantee badge', () => {
     const html = renderToStaticMarkup(<SalesMissionsAnalyticsPage />);
-    expect(html).toContain('AI Sales Engine Analytics');
+    expect(html).toContain('Buyer Missions Analytics');
     expect(html).toContain('Zero External Calls • Local Persisted DB');
     expect(html).toContain('Commercial Overview KPIs');
   });

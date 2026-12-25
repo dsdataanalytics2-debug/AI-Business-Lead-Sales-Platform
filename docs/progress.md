@@ -1,6 +1,50 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-24, second session)
+## Last session summary (2026-12-25 — M10 browser run, fixes, security updates)
+- A whole campaign was run in the browser (web, API and worker on the test database, mail caught locally, nothing sent out): CSV import, build, approve, start, click, unsubscribe, reply, approved answer, follow-up, report, history, CSV. All checks pass.
+- Fixed from that run: follow-ups now carry In-Reply-To/References, so they join the first email's thread; "Today" no longer drops to 0 when a campaign completes; "0 ready" is hidden after the start.
+- Security updates without major version changes: Next.js 15.2.1 → 15.5.31, plus vite, shell-quote, qs, concurrently, body-parser and other indirect packages. `npm audit` critical went from 7 to 2 (both vitest, tests only).
+- Verified: typecheck passes in all workspaces; all 182 test files / 2763 tests pass; web build passes; the browser run was repeated after the updates.
+- Not verified: real SES sending (including the thread header through SES), the real reply mailbox, real Gemini drafts.
+- Open: major upgrades vitest 5, zod 4, bullmq 6, Next.js 16 and the Prisma tooling advisories; ESLint has a script but is not installed or configured. Do not run plain `npm audit fix`: it would downgrade Prisma.
+- Next: owner does the SES setup (`docs/ops/aws-ses-setup.md`) and merges the open branches; then deploy to the Hostinger VPS and a small real test campaign.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, steps E and F)
+- Fix to step D: Amazon SES replaces our Message-ID, so replies are matched by the id in the SMTP answer; sender address stays as the fallback.
+- Step E (Campaigns → Replies): reply inbox with topic, AI draft on request, a person edits and approves, the worker sends the answer in the same thread. "Stop" replies suppress the address at once. Migration `20261225200000_email_campaign_answers` applied to dev and test databases.
+- Step F: campaign report (totals, per email, day, country, link, topic), history per contact, CSV download (leads:export, audited, suppressed addresses left out). No migration.
+- Verified: typecheck passes in all workspaces; all 181 test files / 2761 tests pass; web build passes. `apps/web` has 11 specs that use the shared test database: never run them in parallel with the api, worker or db specs.
+- Not verified: real SES sending, the real reply mailbox, real Gemini drafts, a click-through in the browser with a live campaign.
+- Next: owner checks M10 and does the SES setup (`docs/ops/aws-ses-setup.md`); then pull request and deploy to the Hostinger VPS.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step D)
+- Clicks: links in campaign emails are sent as signed `/api/v1/c/<token>` links (per-campaign *Count link clicks*, default on, part of the approval); the redirect counts clicks on the link, email and contact and reads the target from the database. Opens are not tracked.
+- Replies: the IMAP mailbox reader stores replies to campaign emails (matched by our Message-ID, else by sender within 30 days), once each, without the quoted text; a real reply marks the contact Replied and stops the follow-ups; out-of-office answers are stored but do not stop them.
+- Migration `20261225180000_email_campaign_clicks_replies` (no drops). Web: click setting, "Clicked a link" / "Replied" numbers, clicks per contact, Replied filter.
+- Next: step E (reply inbox, AI reply drafts, approve to send), then F (report, timeline, CSV). Owner: SES setup; set `IMAP_USER` to the Reply-To mailbox.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step C)
+- Sending engine built: Approve, then **Start sending** (outreach:manage, with a confirmation); Pause, Resume, Cancel; every action audited. Migration `20261225140000_email_campaign_sending` (send window fields on campaigns, sequence fields on recipients, new `email_campaign_messages`).
+- Worker: scheduler every minute (Redis lock) queues emails only in the campaign window, spread over the day, within the campaign daily limit, the mailbox warm-up (50/day week 1 → 2000) and `SMTP_DAILY_LIMIT`; rate-limited sender re-checks suppression, country, lawful basis and template fields before each email; follow-ups after the step delay; campaign completes on its own. Auto-pause on bounces/complaints, broken login or refused content. Off until `CAMPAIGN_SENDING_ENABLED=true`.
+- SES events: `POST /api/v1/webhooks/ses` (SNS signature + topic check, de-duplicated): delivered, bounced (address suppressed), complaint (suppressed), reject. IMAP bounce reader and the unsubscribe link also update campaign contacts. SMTP provider adds `X-SES-CONFIGURATION-SET` and the `lm_id` tag when `SES_CONFIGURATION_SET` is set.
+- Web: builder has time zone, hours and days; section 5 Sending with numbers and the controls; list shows sent and bounced.
+- Verified: typecheck passes in all workspaces; full suite 173 files / 2698 tests passed; web build passes. Migration applied to dev and test databases. No real email was sent (fake and mock providers only).
+- Next: step D (signed click links, reply detection over IMAP, stop follow-ups on reply). Owner: SES setup incl. section 9 (SNS) in `docs/ops/aws-ses-setup.md`; sign off M10 steps B and C.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step B)
+- Rule 2.1.7 amended with the owner's approval: campaign email needs one human approval of the whole campaign; every email is still checked. Milestone M10 added. Sending will go through AWS SES (SMTP), replies to a Hostinger mailbox; owner steps in `docs/ops/aws-ses-setup.md`; spec in `docs/build-specs/M10-campaign-engine.md`.
+- Step B (builder) done: tables `email_campaigns`, `email_campaign_steps`, `email_campaign_recipients` (migration `20261225090000_add_email_campaigns`); `/api/v1/email-campaigns` (create, edit, contacts, per-contact preview, review, approve with review hash + confirmation; approval needs outreach:manage). Recipient checks: suppression (batch), email, duplicate email, allowed country, lawful basis (block or treat as legitimate interest), template fields. Any change after approval resets to DRAFT. Web: Campaigns → Email campaigns tab, `/campaigns/new` and `/campaigns/<id>` builder. Nothing is sent yet.
+- Verified: typecheck passes in all workspaces; full suite 168 files passed (2 Redis suites re-run after restarting Memurai); web build passes. Migration applied to dev and test databases.
+- Next: step C (sending engine: queue, warm-up, caps, send window, pause/stop, SES events). Owner: AWS SES setup, sign off M10 step B.
+
+## Earlier session summary (2026-12-24, third session — page reorganization)
+- Sidebar grouped by the order of the work: Find buyers (Products, Buyer Missions — was "AI Sales Engine", Business Search), CRM (Contacts = list, pipeline board and Add/Import as tabs), Outreach (Campaigns, Demo Library — was "StoreMate Demos"), Admin. Campaign modal shows the real load error and links to import / Buyer Missions / Business Search when there are no contacts.
+- Demo Library: many demos per product (`demo_library_items`, migration `20261224180000_add_demo_library_items`), `/api/v1/demo-library` (read: demos:generate, write: demos:manage, audit-logged). The lead page lists demos that fit the lead's industry and likely language (suppressed lead → 409, sales executive → assigned leads only); "Use in next draft" sends `demoLibraryItemId` and the server adds that active demo's link to the draft body, which still needs approval. Per-lead StoreMate demo sites are a tab of the same page.
+- Buyer Missions: select buyers (not saved, not Do Not Contact) and "Save selected to CRM" — up to 50 per run, 2 at a time, through the existing one-buyer save request; per-buyer failures are listed.
+- Verified: typecheck passes in all workspaces; full suite 164 files / 2632 tests passed (Redis running); web build passes. Migration applied to the dev and test databases.
+- Owner to do: sign off the Demo Library (demo safety area) and the draft demo link; add your demos in Demo Library.
+
+## Earlier session summary (2026-12-24, second session)
 - Security/deploy hardening: sales-executive lead scoping (lists + 403 on foreign leads), login limiter counts failures only, suppression gates on drafts/demos/outreach stages, WON verifier = session user, Meta/TikTok lead webhooks without fallback secrets, AI and product-analysis routes need LEADS_WRITE, CSV export escapes formula cells and skips suppressed buyers, `API_HOST`/`TRUST_PROXY` settings, production refuses an invalid encryption key, `npm run db:migrate:deploy|status`.
 - Contacts: website enrichment follows Impressum/Kontakt pages and decodes obfuscated emails; mission "Save to CRM" keeps website-found emails with evidence (`POST /sales-missions/:id/buyers/:buyerId/save-to-crm`); bounded discovery enrichment (4 parallel, 30 s budget).
 - Own lists: `POST /api/v1/leads` (manual add) and `POST /api/v1/leads/import` (CSV) with source note, lawful basis, consent note, ISO-2 country, duplicate/suppression report, optional MX check; web page `/leads/import`. Migration `20261224120000_add_lead_import_provenance_and_lawful_basis` (additive).
@@ -9,7 +53,7 @@
 - Owner to do: sign off the AUTH and suppression changes; generate production keys (`CREDENTIAL_ENCRYPTION_KEY` in the dev .env is not valid base64); start Redis locally for the 2 Redis-only suites; decide on a bulk-campaign milestone (needs an amendment to hard rule 2.1.7).
 - Still open: OAuth work in progress (uncommitted, not touched), ESLint not installed, dependency advisories, test DB drift on `data_source_configs.is_active`, reply detection from IMAP, a reconciler for deliveries stuck in QUEUED/PROCESSING.
 
-## Previous session summary (2026-12-24)
+## Earlier session summary (2026-12-24, first session)
 - Fixed 5 critical issues from the full-app review: sample data reachable in production; opt-outs not blocking outreach; website analyzer failing on Node 20+ (pinned DNS lookup shape); Products/Sales Missions screens reading wrong response shapes; production API/worker start unable to load workspace packages.
 - Test hygiene: suites that wipe all users now first delete rows that RESTRICT user deletion (`apps/api/src/tests/helpers/user-dependent-cleanup.ts`); the two suites that leaked data now clean up their own organization.
 - Verified: typecheck passes; full suite 2475 passed / 1 failed / 33 skipped — remaining failures need Redis, which was not running at the end of the session.

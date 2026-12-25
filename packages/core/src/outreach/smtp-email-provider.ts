@@ -30,6 +30,8 @@ export interface SmtpMessage {
   readonly subject: string;
   readonly text: string;
   readonly messageId: string;
+  readonly inReplyTo?: string;
+  readonly references?: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
@@ -37,6 +39,8 @@ export interface SmtpSendInfo {
   readonly messageId?: string;
   readonly accepted?: ReadonlyArray<unknown>;
   readonly rejected?: ReadonlyArray<unknown>;
+  /** Last server response, e.g. "250 Ok 0102018f...-000000" from Amazon SES. */
+  readonly response?: string;
 }
 
 /** Minimal transport contract (nodemailer's Transporter satisfies it). */
@@ -53,6 +57,13 @@ export interface SmtpEmailProviderConfig {
   /** Public base URL of the API (where /api/v1/unsubscribe is served). */
   readonly unsubscribeBaseUrl: string;
   readonly unsubscribeSecret: string;
+  /**
+   * Amazon SES configuration set. When set, every email names it
+   * (X-SES-CONFIGURATION-SET) and carries the tag lm_id=<delivery id>
+   * (X-SES-MESSAGE-TAGS), so SES events can be matched back. SES removes
+   * both headers before delivery.
+   */
+  readonly sesConfigurationSet?: string;
 }
 
 export interface SmtpEmailDeliveryProviderOptions {
@@ -82,14 +93,41 @@ export function validateSmtpEmailConfig(config: SmtpEmailProviderConfig): void {
   if (!/^https?:\/\//i.test(config.unsubscribeBaseUrl ?? '')) {
     throw new Error('SMTP email configuration error: unsubscribeBaseUrl must be an http(s) URL');
   }
+  if (config.sesConfigurationSet !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(config.sesConfigurationSet)) {
+    throw new Error('SMTP email configuration error: sesConfigurationSet may only use letters, digits, - and _');
+  }
   if (!config.unsubscribeSecret || config.unsubscribeSecret.length < UNSUBSCRIBE_SECRET_MIN_LENGTH) {
     throw new Error(`SMTP email configuration error: unsubscribeSecret must be at least ${UNSUBSCRIBE_SECRET_MIN_LENGTH} characters`);
   }
 }
 
+/** Shape of an Amazon SES message id: at least five groups, long first group. */
+export const SES_MESSAGE_ID_RE = /^[0-9A-Za-z]{10,}(?:-[0-9A-Za-z]+){5,}$/;
+
+/**
+ * Amazon SES overrides the Message-ID header we send and answers DATA with
+ * "250 Ok <its message id>". Returns that id, or null for other mail servers.
+ */
+export function sesMessageIdFromResponse(response: string | null | undefined): string | null {
+  const m = /^250 Ok (\S{20,100})\s*$/i.exec((response ?? '').trim());
+  return m && SES_MESSAGE_ID_RE.test(m[1]) ? m[1] : null;
+}
+
 /** Strips CR/LF so header values cannot inject extra headers. */
 function headerSafe(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+const MESSAGE_ID_HEADER_RE = /^<[^<>\s]{1,400}>$/;
+
+/** Thread headers from ids that came in an outside email: only well-formed ids are used. */
+export function threadHeaders(input: Pick<EmailOutreachProviderSendInput, 'inReplyTo' | 'references'>): {
+  inReplyTo?: string;
+  references?: string;
+} {
+  if (!input.inReplyTo || !MESSAGE_ID_HEADER_RE.test(input.inReplyTo)) return {};
+  const references = Array.from(new Set(input.references ?? [])).filter((r) => MESSAGE_ID_HEADER_RE.test(r)).slice(-20);
+  return { inReplyTo: input.inReplyTo, references: (references.length ? references : [input.inReplyTo]).join(' ') };
 }
 
 export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
@@ -135,10 +173,17 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       subject: headerSafe(input.subject && input.subject.trim() ? input.subject : 'Hello'),
       text: `${input.body.trimEnd()}\n${footer}\n`,
       messageId: `<${input.deliveryId}@${fromDomain}>`,
+      ...threadHeaders(input),
       headers: {
         'List-Unsubscribe': `<${unsubscribeUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        'X-LeadMate-Delivery-Id': input.deliveryId
+        'X-LeadMate-Delivery-Id': input.deliveryId,
+        ...(this.config.sesConfigurationSet
+          ? {
+              'X-SES-CONFIGURATION-SET': this.config.sesConfigurationSet,
+              'X-SES-MESSAGE-TAGS': `lm_id=${input.deliveryId}`
+            }
+          : {})
       }
     };
   }
@@ -174,10 +219,12 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       });
     }
 
+    const sesMessageId = sesMessageIdFromResponse(info?.response);
     return {
       providerName: this.name,
       providerMessageId: (info?.messageId && String(info.messageId).trim()) || message.messageId,
-      acceptedAt: this.clock()
+      acceptedAt: this.clock(),
+      ...(sesMessageId ? { replacedMessageId: sesMessageId } : {})
     };
   }
 

@@ -49,7 +49,20 @@ const workerEnvSchema = z.object({
   IMAP_USER: z.string().optional(),
   IMAP_PASS: z.string().optional(),
   IMAP_MAILBOX: z.string().default('INBOX'),
-  IMAP_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000)
+  IMAP_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000),
+
+  // M10 campaign sending. Off unless set to true; only approved, started campaigns are sent.
+  CAMPAIGN_SENDING_ENABLED: z
+    .preprocess((v) => (v === '' ? undefined : v), z.enum(['true', 'false']).default('false'))
+    .transform((v) => v === 'true'),
+  CAMPAIGN_SEND_RATE_PER_SECOND: z.coerce.number().int().min(1).max(50).default(1),
+  CAMPAIGN_SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(15_000).default(60_000),
+  /** Amazon SES configuration set (adds X-SES-CONFIGURATION-SET and the lm_id message tag). */
+  SES_CONFIGURATION_SET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/, 'SES_CONFIGURATION_SET may only use letters, digits, - and _')
+    .optional()
+    .or(z.literal('').transform(() => undefined))
 }).superRefine((data, ctx) => {
   const isProduction = data.NODE_ENV === 'production';
   if (isProduction && !data.OUTREACH_WHATSAPP_PROVIDER) {

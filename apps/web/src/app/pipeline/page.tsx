@@ -4,7 +4,6 @@ import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Kanban,
-  Building2,
   Phone,
   MapPin,
   User,
@@ -25,6 +24,7 @@ import {
   type LeadSummary
 } from '@leadmate/shared';
 import { AppShell } from '@/components/layout/app-shell';
+import { ContactsTabs } from '@/components/leads/contacts-tabs';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient } from '@/lib/api-client';
 
@@ -191,15 +191,10 @@ export default function PipelinePage() {
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
-            <Link
-              href="/leads"
-              className="px-3.5 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-2"
-            >
-              <Building2 className="w-4 h-4" />
-              All Leads
-            </Link>
           </div>
         </div>
+
+        <ContactsTabs active="board" />
 
         {/* Feedback Alert */}
         {feedback && (

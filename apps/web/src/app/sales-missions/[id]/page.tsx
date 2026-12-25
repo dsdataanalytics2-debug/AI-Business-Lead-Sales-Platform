@@ -53,6 +53,7 @@ import {
 import { AppShell } from '@/components/layout/app-shell';
 import { apiClient } from '@/lib/api-client';
 import { buildCsv, downloadCsv } from '@/lib/csv';
+import { BULK_SAVE_MAX, isBulkSelectable, runBulk, type BulkItemResult } from '@/lib/bulk-save';
 
 export default function SalesMissionDetailPage() {
   const params = useParams();
@@ -72,6 +73,10 @@ export default function SalesMissionDetailPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [discoveryFeedback, setDiscoveryFeedback] = useState<DiscoveryRunMetrics | null>(null);
   const [savingLeadId, setSavingLeadId] = useState<string | null>(null);
+  // Bulk Save to CRM: selected buyer ids, progress and the last run's results
+  const [selectedBuyerIds, setSelectedBuyerIds] = useState<string[]>([]);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkResults, setBulkResults] = useState<BulkItemResult[] | null>(null);
   const [expandedScoreBuyerId, setExpandedScoreBuyerId] = useState<string | null>(null);
   const [showRunHistory, setShowRunHistory] = useState(true);
 
@@ -314,6 +319,38 @@ export default function SalesMissionDetailPage() {
     }
   };
 
+  const handleBulkSaveToCrm = async () => {
+    const ids = selectedBuyerIds.slice(0, BULK_SAVE_MAX);
+    if (ids.length === 0 || bulkProgress) return;
+    setBulkResults(null);
+    setBulkProgress({ done: 0, total: ids.length });
+    const results = await runBulk(ids, (id) => apiClient.saveBuyerToCrm(missionId, id), {
+      onProgress: (done, total) => setBulkProgress({ done, total })
+    });
+    const savedIds = new Set(results.filter((r) => r.ok).map((r) => r.id));
+    setMission((prev) =>
+      prev
+        ? {
+            ...prev,
+            buyers: prev.buyers?.map((b) => (savedIds.has(b.id) ? { ...b, status: MissionBuyerStatus.SAVED_TO_CRM } : b)),
+            buyerStats: {
+              found: prev.buyerStats?.found || 0,
+              savedToCrm: (prev.buyerStats?.savedToCrm || 0) + savedIds.size
+            }
+          }
+        : prev
+    );
+    setSelectedBuyerIds((prev) => prev.filter((id) => !savedIds.has(id)));
+    setBulkResults(results);
+    setBulkProgress(null);
+  };
+
+  const toggleBuyerSelected = (buyerId: string, checked: boolean) => {
+    setSelectedBuyerIds((prev) =>
+      checked ? (prev.includes(buyerId) ? prev : [...prev, buyerId]) : prev.filter((id) => id !== buyerId)
+    );
+  };
+
   const handleExportCsv = () => {
     if (!mission?.buyers || mission.buyers.length === 0) return;
 
@@ -358,6 +395,10 @@ export default function SalesMissionDetailPage() {
 
     return matchesSearch && matchesStatus && matchesSource;
   });
+  const selectableShown = filteredBuyers.filter((b) => isBulkSelectable(b, MissionBuyerStatus.SAVED_TO_CRM));
+  const allShownSelected =
+    selectableShown.length > 0 && selectableShown.every((b) => selectedBuyerIds.includes(b.id));
+  const buyerNameById = new Map(buyers.map((b) => [b.id, b.businessName]));
 
   return (
     <AppShell>
@@ -776,6 +817,60 @@ export default function SalesMissionDetailPage() {
                 </div>
               </div>
 
+              {/* Bulk Save to CRM (creates or merges leads only; nothing is sent) */}
+              {selectableShown.length > 0 && (
+                <div id="bulk-save-bar" className="flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs">
+                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allShownSelected}
+                      disabled={Boolean(bulkProgress)}
+                      onChange={(e) =>
+                        setSelectedBuyerIds(
+                          e.target.checked
+                            ? Array.from(new Set([...selectedBuyerIds, ...selectableShown.map((b) => b.id)]))
+                            : selectedBuyerIds.filter((id) => !selectableShown.some((b) => b.id === id))
+                        )
+                      }
+                    />
+                    <span>Select all shown ({selectableShown.length})</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleBulkSaveToCrm}
+                    disabled={selectedBuyerIds.length === 0 || Boolean(bulkProgress)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50"
+                  >
+                    {bulkProgress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                    {bulkProgress
+                      ? `Saving ${bulkProgress.done} of ${bulkProgress.total}...`
+                      : `Save selected to CRM (${Math.min(selectedBuyerIds.length, BULK_SAVE_MAX)})`}
+                  </button>
+                  {selectedBuyerIds.length > BULK_SAVE_MAX && (
+                    <span className="text-amber-300">Up to {BULK_SAVE_MAX} per run; the rest stay selected.</span>
+                  )}
+                  <span className="text-slate-500">Buyers marked Do Not Contact cannot be selected.</span>
+                </div>
+              )}
+
+              {bulkResults && (
+                <div role="status" className="px-4 py-3 rounded-xl bg-slate-950/60 border border-slate-800 text-xs space-y-1.5">
+                  <p className="text-slate-200">
+                    Saved {bulkResults.filter((r) => r.ok).length} of {bulkResults.length} to CRM.{' '}
+                    <Link href="/leads" className="text-indigo-400 hover:text-indigo-300 underline">
+                      Open Contacts
+                    </Link>
+                  </p>
+                  {bulkResults
+                    .filter((r) => !r.ok)
+                    .map((r) => (
+                      <p key={r.id} className="text-rose-300">
+                        {buyerNameById.get(r.id) ?? r.id}: {r.error}
+                      </p>
+                    ))}
+                </div>
+              )}
+
               {filteredBuyers.length === 0 ? (
                 <div className="p-12 text-center bg-slate-950/40 border border-slate-800 rounded-2xl space-y-2">
                   <Building2 className="w-8 h-8 text-slate-500 mx-auto" />
@@ -789,6 +884,7 @@ export default function SalesMissionDetailPage() {
                   {filteredBuyers.map((buyer) => {
                     const isSaved = buyer.status === MissionBuyerStatus.SAVED_TO_CRM;
                     const isSaving = savingLeadId === buyer.id;
+                    const canSelect = isBulkSelectable(buyer, MissionBuyerStatus.SAVED_TO_CRM);
 
                     return (
                       <div
@@ -799,6 +895,15 @@ export default function SalesMissionDetailPage() {
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="flex items-center gap-2">
+                                {canSelect && (
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select ${buyer.businessName}`}
+                                    checked={selectedBuyerIds.includes(buyer.id)}
+                                    disabled={Boolean(bulkProgress)}
+                                    onChange={(e) => toggleBuyerSelected(buyer.id, e.target.checked)}
+                                  />
+                                )}
                                 <h3 className="font-semibold text-slate-100 text-base">
                                   {buyer.businessName}
                                 </h3>

@@ -278,6 +278,14 @@ model Organization {
   buyerInteractions      BuyerInteraction[]
   suppressionRecords     SuppressionRecord[]
   conversionEvents       ConversionEvent[]
+  demoLibraryItems       DemoLibraryItem[]
+  emailCampaigns         EmailCampaign[]
+  emailCampaignSteps     EmailCampaignStep[]
+  emailCampaignRecipients EmailCampaignRecipient[]
+  emailCampaignMessages   EmailCampaignMessage[]
+  emailCampaignLinks      EmailCampaignLink[]
+  emailCampaignReplies    EmailCampaignReply[]
+  emailCampaignAnswers    EmailCampaignAnswer[]
 
   @@map("organizations")
 
@@ -310,6 +318,11 @@ model User {
   requestedOutreachDeliveries OutreachDelivery[]   @relation("OutreachDeliveryRequestedBy")
   businessSearchSessions     BusinessSearchSession[]
   createdProducts            Product[]             @relation("ProductCreatedBy")
+  createdDemoLibraryItems    DemoLibraryItem[]     @relation("DemoLibraryItemCreatedBy")
+  createdEmailCampaigns      EmailCampaign[]       @relation("EmailCampaignCreatedBy")
+  approvedEmailCampaigns     EmailCampaign[]       @relation("EmailCampaignApprovedBy")
+  emailCampaignAnswersCreated  EmailCampaignAnswer[] @relation("EmailCampaignAnswerCreatedBy")
+  emailCampaignAnswersApproved EmailCampaignAnswer[] @relation("EmailCampaignAnswerApprovedBy")
   createdSalesMissions       SalesMission[]        @relation("SalesMissionCreatedBy")
   approvedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftApprovedBy")
   rejectedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftRejectedBy")
@@ -529,6 +542,7 @@ model Lead {
   opportunities          Opportunity[]
   buyerIntentSignals     BuyerIntentSignal[]
   salesMissionBuyers     SalesMissionBuyer[]
+  emailCampaignRecipients EmailCampaignRecipient[]
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -945,6 +959,8 @@ model Product {
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdByUser User?          @relation("ProductCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   salesMissions SalesMission[]
+  demoLibraryItems DemoLibraryItem[]
+  emailCampaigns EmailCampaign[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1139,4 +1155,304 @@ model ConversionEvent {
   @@unique([id, organizationId])
   @@index([organizationId, salesMissionBuyerId, createdAt])
   @@map("conversion_events")
+}
+
+/// Demo Library: ready-made demo links (StoreMate CRM and the company's own products)
+/// shown to customers by need. Links only: nothing here is sent automatically.
+model DemoLibraryItem {
+  id              String   @id @default(uuid())
+  organizationId  String   @map("organization_id")
+  productId       String?  @map("product_id")
+  createdByUserId String?  @map("created_by_user_id")
+  title           String
+  description     String?
+  demoUrl         String   @map("demo_url")
+  mediaUrl        String?  @map("media_url")
+  industries      String[] @default([])
+  language        String   @default("en")
+  status          String   @default("ACTIVE")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product       Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdByUser User?        @relation("DemoLibraryItemCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  emailCampaigns EmailCampaign[]
+
+  @@index([organizationId, status, sortOrder])
+  @@index([organizationId, productId])
+  @@map("demo_library_items")
+}
+
+/// M10: an email campaign. Nothing is sent until a person approves the whole campaign
+/// (rule 2.1.7, amended 2026-12-24); every email is still checked before it goes out.
+model EmailCampaign {
+  id                 String    @id @default(uuid())
+  organizationId     String    @map("organization_id")
+  name               String
+  /// DRAFT, APPROVED, RUNNING, PAUSED, COMPLETED, CANCELLED
+  status             String    @default("DRAFT")
+  productId          String?   @map("product_id")
+  demoLibraryItemId  String?   @map("demo_library_item_id")
+  /// ISO-2 country codes the owner allows for this campaign.
+  allowedCountries   String[]  @default([]) @map("allowed_countries")
+  /// BLOCK or TREAT_AS_LEGITIMATE_INTEREST for contacts whose lawful basis is UNKNOWN.
+  unknownBasisPolicy String    @default("BLOCK") @map("unknown_basis_policy")
+  dailyLimit         Int       @default(50) @map("daily_limit")
+  /// IANA time zone of the send window, e.g. Europe/Berlin.
+  timezone           String    @default("Europe/Berlin")
+  /// Send window in the campaign time zone, "HH:MM" 24h.
+  sendWindowStart    String    @default("09:00") @map("send_window_start")
+  sendWindowEnd      String    @default("17:00") @map("send_window_end")
+  /// Days emails may go out: 0 = Sunday … 6 = Saturday.
+  sendDays           Int[]     @default([1, 2, 3, 4, 5]) @map("send_days")
+  /// Why the campaign is paused (a person, or an automatic stop such as a high bounce rate).
+  pauseReason        String?   @map("pause_reason")
+  /// Links in the emails go through a signed redirect so clicks can be counted.
+  trackClicks        Boolean   @default(true) @map("track_clicks")
+  createdByUserId    String?   @map("created_by_user_id")
+  approvedByUserId   String?   @map("approved_by_user_id")
+  approvedAt         DateTime? @map("approved_at")
+  /// Hash of settings, steps and recipients at approval; any change resets the campaign to DRAFT.
+  approvalHash       String?   @map("approval_hash")
+  startedAt          DateTime? @map("started_at")
+  pausedAt           DateTime? @map("paused_at")
+  completedAt        DateTime? @map("completed_at")
+  cancelledAt        DateTime? @map("cancelled_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product         Product?                 @relation(fields: [productId], references: [id], onDelete: SetNull)
+  demoLibraryItem DemoLibraryItem?         @relation(fields: [demoLibraryItemId], references: [id], onDelete: SetNull)
+  createdByUser   User?                    @relation("EmailCampaignCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  approvedByUser  User?                    @relation("EmailCampaignApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  steps           EmailCampaignStep[]
+  recipients      EmailCampaignRecipient[]
+  messages        EmailCampaignMessage[]
+  links           EmailCampaignLink[]
+  replies         EmailCampaignReply[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+  @@map("email_campaigns")
+}
+
+/// One email of a campaign: step 1 is the first email, steps 2–3 are follow-ups.
+model EmailCampaignStep {
+  id              String   @id @default(uuid())
+  organizationId  String   @map("organization_id")
+  campaignId      String   @map("campaign_id")
+  stepNumber      Int      @map("step_number")
+  /// Days after the previous step; 0 for step 1.
+  delayDays       Int      @default(0) @map("delay_days")
+  subjectTemplate String   @map("subject_template")
+  bodyTemplate    String   @map("body_template")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([campaignId, stepNumber])
+  @@index([campaignId, organizationId])
+  @@map("email_campaign_steps")
+}
+
+/// One lead in one campaign, with the email address chosen when it was added.
+model EmailCampaignRecipient {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  campaignId     String    @map("campaign_id")
+  leadId         String    @map("lead_id")
+  email          String?
+  /// Builder: READY, BLOCKED. Sending: ACTIVE, COMPLETED, SKIPPED, BOUNCED, COMPLAINED,
+  /// UNSUBSCRIBED, FAILED, CANCELLED (REPLIED comes with step D).
+  status         String    @default("READY")
+  blockReason    String?   @map("block_reason")
+  blockDetail    String?   @map("block_detail")
+  checkedAt      DateTime? @map("checked_at")
+  /// Number of steps already sent.
+  currentStep    Int       @default(0) @map("current_step")
+  /// When the next step is due; null while an email is in flight or the sequence is over.
+  nextSendAt     DateTime? @map("next_send_at")
+  lastSentAt     DateTime? @map("last_sent_at")
+  finishedAt     DateTime? @map("finished_at")
+  clickCount     Int       @default(0) @map("click_count")
+  firstClickedAt DateTime? @map("first_clicked_at")
+  repliedAt      DateTime? @map("replied_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  lead         Lead                   @relation(fields: [leadId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  messages     EmailCampaignMessage[]
+  replies      EmailCampaignReply[]
+
+  @@unique([campaignId, leadId])
+  @@unique([id, organizationId])
+  @@index([organizationId, campaignId, status])
+  @@index([campaignId, status, nextSendAt])
+  @@index([leadId, organizationId])
+  @@map("email_campaign_recipients")
+}
+
+/// One email of one step to one recipient. Created by the scheduler, sent by the worker.
+model EmailCampaignMessage {
+  id                String    @id @default(uuid())
+  organizationId    String    @map("organization_id")
+  campaignId        String    @map("campaign_id")
+  recipientId       String    @map("recipient_id")
+  stepNumber        Int       @map("step_number")
+  /// QUEUED, RETRY, SENDING, SENT, DELIVERED, BOUNCED, COMPLAINED, FAILED, SKIPPED
+  status            String    @default("QUEUED")
+  toEmail           String    @map("to_email")
+  /// Sending mailbox (warm-up and daily caps are counted per mailbox).
+  fromEmail         String    @map("from_email")
+  /// Rendered subject and text as sent (the provider adds the footer).
+  subject           String?
+  body              String?
+  providerName      String?   @map("provider_name")
+  providerMessageId String?   @map("provider_message_id")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  retryAt           DateTime? @map("retry_at")
+  errorCode         String?   @map("error_code")
+  safeError         String?   @map("safe_error")
+  queuedAt          DateTime  @default(now()) @map("queued_at")
+  sendingAt         DateTime? @map("sending_at")
+  sentAt            DateTime? @map("sent_at")
+  deliveredAt       DateTime? @map("delivered_at")
+  bouncedAt         DateTime? @map("bounced_at")
+  complainedAt      DateTime? @map("complained_at")
+  clickCount        Int       @default(0) @map("click_count")
+  firstClickedAt    DateTime? @map("first_clicked_at")
+  repliedAt         DateTime? @map("replied_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  recipient    EmailCampaignRecipient @relation(fields: [recipientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  links        EmailCampaignLink[]
+  replies      EmailCampaignReply[]
+
+  @@unique([recipientId, stepNumber])
+  @@unique([id, organizationId])
+  @@index([campaignId, status])
+  @@index([campaignId, queuedAt])
+  @@index([fromEmail, queuedAt])
+  @@index([status, retryAt])
+  @@index([providerMessageId])
+  @@map("email_campaign_messages")
+}
+
+/// A link in one sent campaign email. The email carries a signed redirect to it, so clicks are counted.
+model EmailCampaignLink {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  campaignId     String    @map("campaign_id")
+  messageId      String    @map("message_id")
+  /// Order of the link in the email, from 0.
+  position       Int
+  url            String
+  clickCount     Int       @default(0) @map("click_count")
+  firstClickedAt DateTime? @map("first_clicked_at")
+  lastClickedAt  DateTime? @map("last_clicked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign        @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  message      EmailCampaignMessage @relation(fields: [messageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([messageId, position])
+  @@index([campaignId])
+  @@map("email_campaign_links")
+}
+
+/// A reply to a campaign email, read from the reply mailbox over IMAP (read-only).
+model EmailCampaignReply {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  campaignId     String    @map("campaign_id")
+  recipientId    String    @map("recipient_id")
+  /// The campaign email it answers, when the reply headers name it.
+  messageId      String?   @map("message_id")
+  /// Message-ID header of the reply itself (de-duplication).
+  mailMessageId  String    @map("mail_message_id")
+  fromEmail      String    @map("from_email")
+  subject        String?
+  /// Plain text of the reply, shortened.
+  bodyText       String?   @map("body_text")
+  /// Out-of-office and other automatic answers do not stop the follow-ups.
+  isAutoReply    Boolean   @default(false) @map("is_auto_reply")
+  /// HEADER (In-Reply-To/References) or SENDER (same address, recent email).
+  matchedBy      String    @map("matched_by")
+  /// What the reply is about (rule-based), e.g. INTERESTED, PRICE_REQUEST, UNSUBSCRIBE. Null for automatic answers.
+  classification String?
+  /// References + In-Reply-To of the reply, so our answer stays in the same thread.
+  referenceIds   String[]  @default([]) @map("reference_ids")
+  /// OPEN (needs a person), ANSWERED, CLOSED
+  status         String    @default("OPEN")
+  closedAt       DateTime? @map("closed_at")
+  receivedAt     DateTime  @map("received_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  recipient    EmailCampaignRecipient @relation(fields: [recipientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  message      EmailCampaignMessage?  @relation(fields: [messageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  answer       EmailCampaignAnswer?
+
+  @@unique([organizationId, mailMessageId])
+  @@unique([id, organizationId])
+  @@index([campaignId, receivedAt])
+  @@index([recipientId])
+  @@index([organizationId, status, receivedAt])
+  @@map("email_campaign_replies")
+}
+
+/// Our answer to one reply. AI or a person writes it; it is sent only after a person approves the exact text.
+model EmailCampaignAnswer {
+  id                String    @id @default(uuid())
+  organizationId    String    @map("organization_id")
+  replyId           String    @map("reply_id")
+  /// DRAFT, APPROVED (waiting for the worker), SENDING, SENT, FAILED
+  status            String    @default("DRAFT")
+  /// AI, TEMPLATE (AI off or failed) or PERSON
+  source            String
+  model             String?
+  subject           String
+  body              String
+  /// Points the approver should check (facts the AI did not have, unknown links or prices).
+  warnings          String[]  @default([])
+  toEmail           String    @map("to_email")
+  createdByUserId   String?   @map("created_by_user_id")
+  approvedByUserId  String?   @map("approved_by_user_id")
+  approvedAt        DateTime? @map("approved_at")
+  providerName      String?   @map("provider_name")
+  providerMessageId String?   @map("provider_message_id")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  retryAt           DateTime? @map("retry_at")
+  errorCode         String?   @map("error_code")
+  safeError         String?   @map("safe_error")
+  sendingAt         DateTime? @map("sending_at")
+  sentAt            DateTime? @map("sent_at")
+  deliveredAt       DateTime? @map("delivered_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reply          EmailCampaignReply @relation(fields: [replyId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdByUser  User?              @relation("EmailCampaignAnswerCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  approvedByUser User?              @relation("EmailCampaignAnswerApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([replyId])
+  @@unique([replyId, organizationId])
+  @@index([status, retryAt])
+  @@index([organizationId, status])
+  @@index([providerMessageId])
+  @@map("email_campaign_answers")
 }

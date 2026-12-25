@@ -16,6 +16,8 @@ import { teamRouter } from './routes/team.routes.js';
 import { dashboardRouter } from './routes/dashboard.routes.js';
 import { leadRouter } from './routes/lead.routes.js';
 import { demoRouter } from './routes/demo.routes.js';
+import { demoLibraryRouter } from './routes/demo-library.routes.js';
+import { emailCampaignRouter } from './routes/email-campaign.routes.js';
 import { campaignRouter } from './routes/campaign.routes.js';
 import { datasourceSettingsRouter } from './routes/datasource-settings.routes.js';
 import { metaWhatsAppWebhookRouter } from './routes/meta-webhook.routes.js';
@@ -25,6 +27,9 @@ import { locationRouter } from './routes/location.routes.js';
 import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
 import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
+import { sesWebhookRouter } from './routes/ses-webhook.routes.js';
+import { campaignClickRouter } from './routes/campaign-click.routes.js';
+import { campaignReplyRouter } from './routes/campaign-reply.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
@@ -67,6 +72,7 @@ export function createApp(): Express {
   // Dedicated Webhook routes (provider-specific routes with dedicated raw-body parsing)
   app.use('/api/v1/webhooks/meta/whatsapp', metaWhatsAppWebhookRouter);
   app.use('/api/v1/webhooks/resend/email', resendEmailWebhookRouter);
+  app.use('/api/v1/webhooks/ses', sesWebhookRouter);
   app.use('/api/v1/webhooks/meta/leads', metaLeadAdsWebhookRouter);
   app.use('/api/v1/webhooks/tiktok/leads', tiktokLeadGenWebhookRouter);
 
@@ -88,12 +94,16 @@ export function createApp(): Express {
   app.use('/api/v1/business-search', businessSearchRouter);
   app.use('/api/v1/leads', leadRouter);
   app.use('/api/v1/demos', demoRouter);
+  app.use('/api/v1/demo-library', demoLibraryRouter);
   app.use('/api/v1/campaigns', campaignRouter);
+  app.use('/api/v1/email-campaigns', emailCampaignRouter);
+  app.use('/api/v1/campaign-replies', campaignReplyRouter);
   app.use('/api/v1/settings/data-sources', datasourceSettingsRouter);
   app.use('/api/v1/settings/ai-models', aiSettingsRouter);
   app.use('/api/v1/locations', locationRouter);
   app.use('/api/v1/ai', aiRouter);
   app.use('/api/v1/unsubscribe', unsubscribeRouter);
+  app.use('/api/v1/c', campaignClickRouter);
 
 
   // 404 handler

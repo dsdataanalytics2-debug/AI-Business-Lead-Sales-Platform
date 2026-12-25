@@ -49,6 +49,9 @@ export interface EmailOutreachProviderSendInput extends BaseOutreachProviderSend
   readonly body: string;
   readonly subject?: string | null;
   readonly content?: never;
+  /** Message-ID ("<id@host>") this email answers, so it stays in the customer's thread. */
+  readonly inReplyTo?: string;
+  readonly references?: readonly string[];
 }
 
 /**
@@ -74,6 +77,12 @@ export interface OutreachProviderSendResult {
 
   /** Timestamp when upstream provider acknowledged acceptance */
   readonly acceptedAt: Date;
+
+  /**
+   * Set when the mail service replaces our Message-ID header with its own id
+   * (Amazon SES does). Replies then name this id, not ours.
+   */
+  readonly replacedMessageId?: string;
 }
 
 /**

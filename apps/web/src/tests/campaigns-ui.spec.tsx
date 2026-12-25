@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Role, OutreachChannel } from '@leadmate/shared';
-import CampaignsPage from '../app/campaigns/page.js';
+import { DraftBatchesPanel as CampaignsPage } from '../components/campaigns/draft-batches-panel.js';
 
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({

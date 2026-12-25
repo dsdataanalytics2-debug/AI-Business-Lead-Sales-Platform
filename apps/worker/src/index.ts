@@ -20,6 +20,15 @@ import {
   createOutreachDeliveryWorker
 } from './workers/outreach-delivery.worker.js';
 import { startSmtpBouncePoller } from './workers/smtp-bounce-poller.js';
+import {
+  createCampaignEnqueue,
+  createCampaignTick,
+  createCampaignSendQueue,
+  createCampaignSendWorker,
+  resolveCampaignEmailProvider,
+  startCampaignSchedulerLoop
+} from './workers/campaign-send.worker.js';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
 
@@ -81,10 +90,59 @@ async function startWorker() {
     logger.info({ intervalMs: workerEnv.IMAP_POLL_INTERVAL_MS }, 'SMTP bounce poller started (read-only IMAP)');
   }
 
+  let stopCampaignScheduler: (() => void) | null = null;
+  let campaignSendWorker: ReturnType<typeof createCampaignSendWorker> | null = null;
+  let campaignSendQueue: ReturnType<typeof createCampaignSendQueue> | null = null;
+  if (workerEnv.CAMPAIGN_SENDING_ENABLED) {
+    const fromEmail =
+      (workerEnv.OUTREACH_EMAIL_PROVIDER === 'smtp' ? workerEnv.SMTP_FROM_EMAIL : undefined) ??
+      (workerEnv.OUTREACH_EMAIL_PROVIDER === 'resend' ? workerEnv.RESEND_FROM_EMAIL : undefined) ??
+      'mock-sender@leadmate.local';
+    const emailProvider = resolveCampaignEmailProvider();
+    campaignSendQueue = createCampaignSendQueue();
+    campaignSendWorker = createCampaignSendWorker({
+      sender: new CampaignMessageSender({
+        provider: emailProvider,
+        sesMessageIdDomain: sesMessageIdDomain(workerEnv.SMTP_HOST),
+        ...(workerEnv.PUBLIC_API_URL && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
+          ? {
+              linkTracking: {
+                baseUrl: workerEnv.PUBLIC_API_URL,
+                secret: deriveCampaignClickSecret(workerEnv.UNSUBSCRIBE_TOKEN_SECRET)
+              }
+            }
+          : {})
+      }),
+      ratePerSecond: workerEnv.CAMPAIGN_SEND_RATE_PER_SECOND
+    });
+    stopCampaignScheduler = startCampaignSchedulerLoop({
+      scheduler: createCampaignTick(
+        new CampaignAnswerSender({ provider: emailProvider }),
+        new CampaignScheduler({
+          fromEmail,
+          mailboxDailyLimit: workerEnv.SMTP_DAILY_LIMIT,
+          enqueue: createCampaignEnqueue(campaignSendQueue)
+        })
+      ),
+      redis: createRedisConnection({ name: 'campaign-scheduler' }),
+      lockKey: `${REDIS_PREFIX}:campaign-scheduler:lock`,
+      intervalMs: workerEnv.CAMPAIGN_SCHEDULER_INTERVAL_MS
+    });
+    logger.info(
+      { provider: workerEnv.OUTREACH_EMAIL_PROVIDER, ratePerSecond: workerEnv.CAMPAIGN_SEND_RATE_PER_SECOND, mailboxDailyLimit: workerEnv.SMTP_DAILY_LIMIT },
+      'Campaign sending is on (approved, started campaigns only)'
+    );
+  } else {
+    logger.info('Campaign sending is off (CAMPAIGN_SENDING_ENABLED is not true)');
+  }
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down worker gracefully...');
     try {
       stopBouncePoller?.();
+      stopCampaignScheduler?.();
+      await campaignSendWorker?.close();
+      await campaignSendQueue?.close();
       await maintenanceWorker.close();
       await maintenanceQueue.close();
       await outreachDeliveryWorker.close();

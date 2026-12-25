@@ -65,7 +65,13 @@ const envSchema = z.object({
   RESEND_TIMEOUT_MS: z.coerce.number().default(10000),
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   /** Signs unsubscribe links in outreach email (same value in API and worker; 32+ chars). */
-  UNSUBSCRIBE_TOKEN_SECRET: z.string().optional()
+  UNSUBSCRIBE_TOKEN_SECRET: z.string().optional(),
+  /** ARN of the SNS topic that carries SES events; the SES webhook accepts only this topic. Off when unset. */
+  SES_SNS_TOPIC_ARN: z
+    .string()
+    .regex(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/, 'SES_SNS_TOPIC_ARN must be an SNS topic ARN')
+    .optional()
+    .or(z.literal('').transform(() => undefined))
 }).superRefine((data, ctx) => {
   const isProduction = data.NODE_ENV === 'production';
 

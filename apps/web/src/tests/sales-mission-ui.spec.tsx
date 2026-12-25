@@ -184,7 +184,7 @@ describe('LeadAtlas Sales Mission Frontend UI', () => {
   it('2. Sales Missions list page renders mission title, goal filter, and New Sales Mission CTA', () => {
     const html = renderToStaticMarkup(<SalesMissionsPage />);
 
-    expect(html).toContain('AI Sales Engine');
+    expect(html).toContain('Buyer Missions');
     expect(html).toContain('New Sales Mission');
     expect(html).toContain('href="/sales-missions/new"');
     expect(html).toContain('Total Missions');
@@ -215,7 +215,7 @@ describe('LeadAtlas Sales Mission Frontend UI', () => {
     const html = renderToStaticMarkup(<SalesMissionsPage />);
     // Missions page renders correctly; new page (client component) is verified via flow tests.
     // Key contract: Target Location field must appear in Step 1 before any product is selected.
-    expect(html).toContain('AI Sales Engine');
+    expect(html).toContain('Buyer Missions');
     // The field id="step1-location-input" is tested in sales-mission-flow.spec.ts (server-side HTML)
   });
 

@@ -258,6 +258,38 @@ export async function unsubscribeRateLimiter(req: Request, res: Response, next: 
 }
 
 /**
+ * Public campaign click redirect: 120 requests/min per IP (mail scanners open many links at once).
+ */
+export async function campaignClickRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  await applyRateLimit('campaign-click', key, 120, 60, 'Too many requests. Please try again shortly.', req, res, next);
+}
+
+/**
+ * AI answers to campaign replies: 20 requests/min per tenant.
+ */
+export async function campaignReplyDraftRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-reply-draft', key, 20, 60, 'Too many AI drafts at once. Please try again in a minute.', req, res, next);
+}
+
+/**
+ * Campaign report downloads: 10 per minute per tenant.
+ */
+export async function campaignExportRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-export', key, 10, 60, 'Too many downloads. Please try again in a minute.', req, res, next);
+}
+
+/**
+ * Public SES (SNS) webhook: 600 requests/min per IP; each request is also signature-checked.
+ */
+export async function sesWebhookRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  await applyRateLimit('ses-webhook', key, 600, 60, 'Too many requests.', req, res, next);
+}
+
+/**
  * Global helper to reset all local rate limiter state in tests.
  */
 export function resetAllRateLimiters(): void {

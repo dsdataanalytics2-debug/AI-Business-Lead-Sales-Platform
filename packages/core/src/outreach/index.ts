@@ -43,3 +43,5 @@ export * from './personalization-composer.js';
 export * from './reply-classifier.js';
 export * from './suppression-matcher.js';
 export * from './suppression-list-entries.js';
+export * from './ses-sns.js';
+export * from './mail-message-parser.js';

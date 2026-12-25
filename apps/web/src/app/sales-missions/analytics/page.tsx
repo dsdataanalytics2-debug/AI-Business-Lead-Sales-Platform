@@ -231,7 +231,7 @@ export default function SalesMissionsAnalyticsPage() {
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
               <BarChart3 className="w-8 h-8 text-blue-400" />
-              AI Sales Engine Analytics
+              Buyer Missions Analytics
             </h1>
             <p className="text-sm text-slate-400 mt-1">
               Empirical outreach performance, multi-currency revenue, source effectiveness, and deterministic discovery recommendations.

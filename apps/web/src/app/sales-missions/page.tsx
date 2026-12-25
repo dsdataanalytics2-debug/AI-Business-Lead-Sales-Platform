@@ -120,9 +120,9 @@ export default function SalesMissionsPage() {
               <Target className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-slate-100 tracking-tight">AI Sales Engine</h1>
+              <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Buyer Missions</h1>
               <p className="text-sm text-slate-400">
-                Autonomous AI Sales Operator finding ready buyers and closing pipelines
+                Pick a product, and AI finds businesses likely to buy it. Save the good ones to Contacts.
               </p>
             </div>
           </div>

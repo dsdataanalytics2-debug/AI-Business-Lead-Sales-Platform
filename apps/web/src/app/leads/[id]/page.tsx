@@ -49,6 +49,7 @@ import { OnlinePresenceAnalysisCard } from '@/components/leads/online-presence-a
 import { CrmCard } from '@/components/leads/crm-card';
 import { DemoWebsiteCard } from '@/components/leads/demo-website-card';
 import { SalesAssistantCard } from '@/components/leads/sales-assistant-card';
+import { MatchingDemosCard } from '@/components/leads/matching-demos-card';
 import { OutreachCard } from '@/components/leads/outreach-card';
 
 export default function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -788,6 +789,11 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
               canGenerate={canGenerateDemo}
               canManage={canManageDemo}
             />
+
+            {/* Demo Library matches: pick a demo to add to the next draft */}
+            {canGenerateDemo && (
+              <MatchingDemosCard leadId={lead.id} canAttach={canGenerateSalesDraft} />
+            )}
 
             {/* AI Sales Assistant Card (M5) */}
             <SalesAssistantCard

@@ -2,6 +2,7 @@ import prisma, { SuppressionType, SuppressionReason, ChannelScope } from '@leadm
 import {
   buildSuppressionListEntries,
   checkSuppression,
+  findSuppressedCampaignLeadIds,
   type SuppressionMatchResult,
   type SuppressionRecordCandidate
 } from '@leadmate/core';
@@ -71,6 +72,19 @@ export class SuppressionService {
     });
 
     return hit ? { type: hit.type, reason: hit.reason } : null;
+  }
+
+  /**
+   * Batch form of findLeadSuppression for campaigns: returns the ids of leads with
+   * any matching, unexpired SuppressionList entry (any channel scope, like the
+   * single-lead check). Runs a few queries per 500 leads instead of two per lead.
+   */
+  async findSuppressedLeadIds(
+    leadIds: readonly string[],
+    organizationId: string,
+    db: SuppressionLookupClient = prisma
+  ): Promise<Set<string>> {
+    return findSuppressedCampaignLeadIds(db, leadIds, organizationId);
   }
 
   /**
