@@ -282,6 +282,7 @@ model Organization {
   emailCampaigns         EmailCampaign[]
   emailCampaignSteps     EmailCampaignStep[]
   emailCampaignRecipients EmailCampaignRecipient[]
+  emailCampaignMessages   EmailCampaignMessage[]
 
   @@map("organizations")
 
@@ -1194,6 +1195,15 @@ model EmailCampaign {
   /// BLOCK or TREAT_AS_LEGITIMATE_INTEREST for contacts whose lawful basis is UNKNOWN.
   unknownBasisPolicy String    @default("BLOCK") @map("unknown_basis_policy")
   dailyLimit         Int       @default(50) @map("daily_limit")
+  /// IANA time zone of the send window, e.g. Europe/Berlin.
+  timezone           String    @default("Europe/Berlin")
+  /// Send window in the campaign time zone, "HH:MM" 24h.
+  sendWindowStart    String    @default("09:00") @map("send_window_start")
+  sendWindowEnd      String    @default("17:00") @map("send_window_end")
+  /// Days emails may go out: 0 = Sunday … 6 = Saturday.
+  sendDays           Int[]     @default([1, 2, 3, 4, 5]) @map("send_days")
+  /// Why the campaign is paused (a person, or an automatic stop such as a high bounce rate).
+  pauseReason        String?   @map("pause_reason")
   createdByUserId    String?   @map("created_by_user_id")
   approvedByUserId   String?   @map("approved_by_user_id")
   approvedAt         DateTime? @map("approved_at")
@@ -1213,6 +1223,7 @@ model EmailCampaign {
   approvedByUser  User?                    @relation("EmailCampaignApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   steps           EmailCampaignStep[]
   recipients      EmailCampaignRecipient[]
+  messages        EmailCampaignMessage[]
 
   @@unique([id, organizationId])
   @@index([organizationId, status])
@@ -1248,20 +1259,73 @@ model EmailCampaignRecipient {
   campaignId     String    @map("campaign_id")
   leadId         String    @map("lead_id")
   email          String?
-  /// READY or BLOCKED in step B; sending states are added in step C.
+  /// Builder: READY, BLOCKED. Sending: ACTIVE, COMPLETED, SKIPPED, BOUNCED, COMPLAINED,
+  /// UNSUBSCRIBED, FAILED, CANCELLED (REPLIED comes with step D).
   status         String    @default("READY")
   blockReason    String?   @map("block_reason")
   blockDetail    String?   @map("block_detail")
   checkedAt      DateTime? @map("checked_at")
+  /// Number of steps already sent.
+  currentStep    Int       @default(0) @map("current_step")
+  /// When the next step is due; null while an email is in flight or the sequence is over.
+  nextSendAt     DateTime? @map("next_send_at")
+  lastSentAt     DateTime? @map("last_sent_at")
+  finishedAt     DateTime? @map("finished_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  campaign     EmailCampaign @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  lead         Lead          @relation(fields: [leadId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  lead         Lead                   @relation(fields: [leadId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  messages     EmailCampaignMessage[]
 
   @@unique([campaignId, leadId])
+  @@unique([id, organizationId])
   @@index([organizationId, campaignId, status])
+  @@index([campaignId, status, nextSendAt])
   @@index([leadId, organizationId])
   @@map("email_campaign_recipients")
+}
+
+/// One email of one step to one recipient. Created by the scheduler, sent by the worker.
+model EmailCampaignMessage {
+  id                String    @id @default(uuid())
+  organizationId    String    @map("organization_id")
+  campaignId        String    @map("campaign_id")
+  recipientId       String    @map("recipient_id")
+  stepNumber        Int       @map("step_number")
+  /// QUEUED, RETRY, SENDING, SENT, DELIVERED, BOUNCED, COMPLAINED, FAILED, SKIPPED
+  status            String    @default("QUEUED")
+  toEmail           String    @map("to_email")
+  /// Sending mailbox (warm-up and daily caps are counted per mailbox).
+  fromEmail         String    @map("from_email")
+  /// Rendered subject and text as sent (the provider adds the footer).
+  subject           String?
+  body              String?
+  providerName      String?   @map("provider_name")
+  providerMessageId String?   @map("provider_message_id")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  retryAt           DateTime? @map("retry_at")
+  errorCode         String?   @map("error_code")
+  safeError         String?   @map("safe_error")
+  queuedAt          DateTime  @default(now()) @map("queued_at")
+  sendingAt         DateTime? @map("sending_at")
+  sentAt            DateTime? @map("sent_at")
+  deliveredAt       DateTime? @map("delivered_at")
+  bouncedAt         DateTime? @map("bounced_at")
+  complainedAt      DateTime? @map("complained_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  recipient    EmailCampaignRecipient @relation(fields: [recipientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([recipientId, stepNumber])
+  @@index([campaignId, status])
+  @@index([campaignId, queuedAt])
+  @@index([fromEmail, queuedAt])
+  @@index([status, retryAt])
+  @@index([providerMessageId])
+  @@map("email_campaign_messages")
 }

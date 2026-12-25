@@ -128,7 +128,8 @@ export function createWorkerProviderRegistry(): OutreachDeliveryProviderRegistry
               replyTo: workerEnv.SMTP_REPLY_TO,
               footerText: workerEnv.EMAIL_FOOTER_TEXT!,
               unsubscribeBaseUrl: workerEnv.PUBLIC_API_URL!,
-              unsubscribeSecret: workerEnv.UNSUBSCRIBE_TOKEN_SECRET!
+              unsubscribeSecret: workerEnv.UNSUBSCRIBE_TOKEN_SECRET!,
+              ...(workerEnv.SES_CONFIGURATION_SET ? { sesConfigurationSet: workerEnv.SES_CONFIGURATION_SET } : {})
             },
             transport: createNodemailerTransport({
               host: workerEnv.SMTP_HOST!,

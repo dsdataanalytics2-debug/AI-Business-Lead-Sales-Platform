@@ -59,6 +59,7 @@ export function EmailCampaignList({ initialCampaigns }: { initialCampaigns?: Ema
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3">Emails</th>
                 <th className="px-5 py-3">Contacts ready</th>
+                <th className="px-5 py-3">Sent</th>
                 <th className="px-5 py-3">Blocked</th>
                 <th className="px-5 py-3">Daily limit</th>
               </tr>
@@ -81,7 +82,15 @@ export function EmailCampaignList({ initialCampaigns }: { initialCampaigns?: Ema
                   <td className="px-5 py-3 text-xs text-slate-300">
                     {c.steps.length === 1 ? '1 email' : `1 email + ${c.steps.length - 1} follow-up${c.steps.length > 2 ? 's' : ''}`}
                   </td>
-                  <td className="px-5 py-3 text-xs text-emerald-300">{c.counts.ready}</td>
+                  <td className="px-5 py-3 text-xs text-emerald-300">
+                    {c.status === 'DRAFT' || c.status === 'APPROVED'
+                      ? c.counts.ready
+                      : `${c.counts.byStatus?.ACTIVE ?? 0} in sequence`}
+                  </td>
+                  <td className="px-5 py-3 text-xs text-slate-300">
+                    {c.sendStats?.sent ?? 0}
+                    {c.sendStats?.bounced ? <span className="text-amber-300"> · {c.sendStats.bounced} bounced</span> : null}
+                  </td>
                   <td className="px-5 py-3 text-xs">
                     {c.counts.blocked > 0 ? (
                       <span className="text-amber-300 inline-flex items-center gap-1">

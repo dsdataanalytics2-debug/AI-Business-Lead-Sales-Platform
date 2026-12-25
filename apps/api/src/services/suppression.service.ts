@@ -2,6 +2,7 @@ import prisma, { SuppressionType, SuppressionReason, ChannelScope } from '@leadm
 import {
   buildSuppressionListEntries,
   checkSuppression,
+  findSuppressedCampaignLeadIds,
   type SuppressionMatchResult,
   type SuppressionRecordCandidate
 } from '@leadmate/core';
@@ -83,60 +84,7 @@ export class SuppressionService {
     organizationId: string,
     db: SuppressionLookupClient = prisma
   ): Promise<Set<string>> {
-    const suppressed = new Set<string>();
-    const CHUNK = 500;
-    for (let i = 0; i < leadIds.length; i += CHUNK) {
-      const leads = await db.lead.findMany({
-        where: { id: { in: leadIds.slice(i, i + CHUNK) as string[] }, organizationId },
-        select: {
-          id: true,
-          primaryPhone: true,
-          primaryEmail: true,
-          website: true,
-          contacts: { select: { type: true, normalizedValue: true } }
-        }
-      });
-
-      const leadsByKey = new Map<string, string[]>();
-      for (const lead of leads) {
-        const entries = [
-          ...buildSuppressionListEntries({ phone: lead.primaryPhone, email: lead.primaryEmail, domain: lead.website }),
-          ...lead.contacts.flatMap((c) =>
-            c.type === 'EMAIL'
-              ? buildSuppressionListEntries({ email: c.normalizedValue })
-              : c.type === 'PHONE' || c.type === 'WHATSAPP'
-                ? buildSuppressionListEntries({ phone: c.normalizedValue })
-                : []
-          )
-        ];
-        for (const e of entries) {
-          const key = `${e.type}:${e.normalizedValue}`;
-          const list = leadsByKey.get(key) ?? [];
-          list.push(lead.id);
-          leadsByKey.set(key, list);
-        }
-      }
-      if (leadsByKey.size === 0) continue;
-
-      const pairs = Array.from(leadsByKey.keys()).map((key) => {
-        const at = key.indexOf(':');
-        return { type: key.slice(0, at) as SuppressionType, normalizedValue: key.slice(at + 1) };
-      });
-      for (let j = 0; j < pairs.length; j += CHUNK) {
-        const hits = await db.suppressionList.findMany({
-          where: {
-            organizationId,
-            OR: pairs.slice(j, j + CHUNK),
-            AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }]
-          },
-          select: { type: true, normalizedValue: true }
-        });
-        for (const hit of hits) {
-          for (const leadId of leadsByKey.get(`${hit.type}:${hit.normalizedValue}`) ?? []) suppressed.add(leadId);
-        }
-      }
-    }
-    return suppressed;
+    return findSuppressedCampaignLeadIds(db, leadIds, organizationId);
   }
 
   /**

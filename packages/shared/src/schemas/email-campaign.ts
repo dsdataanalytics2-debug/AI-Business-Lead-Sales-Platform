@@ -70,6 +70,38 @@ const stepsSchema = z
   // The first email goes out without delay.
   .transform((steps) => steps.map((step, index) => (index === 0 ? { ...step, delayDays: 0 } : step)));
 
+const clockTime = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time such as 09:00');
+
+const timeZone = z
+  .string()
+  .trim()
+  .min(1, 'Choose a time zone')
+  .max(64)
+  .refine((tz) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Unknown time zone');
+
+const sendDays = z
+  .array(z.coerce.number().int().min(0).max(6))
+  .min(1, 'Choose at least one sending day')
+  .max(7)
+  .transform((days) => Array.from(new Set(days)).sort((a, b) => a - b));
+
+const toMinutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+
+/** The window must be at least one hour, start before end, on the same day. */
+const windowRefinement = (v: { sendWindowStart?: string; sendWindowEnd?: string }, ctx: z.RefinementCtx) => {
+  if (v.sendWindowStart === undefined || v.sendWindowEnd === undefined) return;
+  if (toMinutes(v.sendWindowEnd) - toMinutes(v.sendWindowStart) < 60) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sendWindowEnd'], message: 'The sending window must be at least one hour, ending after it starts' });
+  }
+};
+
 const campaignFields = {
   name: cleanText(1, EMAIL_CAMPAIGN_LIMITS.NAME_MAX, 'Campaign name'),
   productId: z.string().uuid('Invalid product').nullable().optional(),
@@ -81,6 +113,10 @@ const campaignFields = {
     .transform((list) => Array.from(new Set(list))),
   unknownBasisPolicy: z.enum([UnknownBasisPolicy.BLOCK, UnknownBasisPolicy.TREAT_AS_LEGITIMATE_INTEREST]),
   dailyLimit: z.coerce.number().int().min(1).max(EMAIL_CAMPAIGN_LIMITS.DAILY_LIMIT_MAX),
+  timezone: timeZone,
+  sendWindowStart: clockTime,
+  sendWindowEnd: clockTime,
+  sendDays,
   steps: stepsSchema
 };
 
@@ -90,9 +126,14 @@ export const createEmailCampaignSchema = z
     productId: campaignFields.productId.transform((v) => v ?? null),
     demoLibraryItemId: campaignFields.demoLibraryItemId.transform((v) => v ?? null),
     unknownBasisPolicy: campaignFields.unknownBasisPolicy.default(UnknownBasisPolicy.BLOCK),
-    dailyLimit: campaignFields.dailyLimit.default(50)
+    dailyLimit: campaignFields.dailyLimit.default(50),
+    timezone: campaignFields.timezone.default('Europe/Berlin'),
+    sendWindowStart: campaignFields.sendWindowStart.default('09:00'),
+    sendWindowEnd: campaignFields.sendWindowEnd.default('17:00'),
+    sendDays: campaignFields.sendDays.default([1, 2, 3, 4, 5])
   })
-  .strict();
+  .strict()
+  .superRefine(windowRefinement);
 export type CreateEmailCampaignInput = z.infer<typeof createEmailCampaignSchema>;
 
 export const updateEmailCampaignSchema = z
@@ -103,10 +144,15 @@ export const updateEmailCampaignSchema = z
     allowedCountries: campaignFields.allowedCountries.optional(),
     unknownBasisPolicy: campaignFields.unknownBasisPolicy.optional(),
     dailyLimit: campaignFields.dailyLimit.optional(),
+    timezone: campaignFields.timezone.optional(),
+    sendWindowStart: campaignFields.sendWindowStart.optional(),
+    sendWindowEnd: campaignFields.sendWindowEnd.optional(),
+    sendDays: campaignFields.sendDays.optional(),
     steps: stepsSchema.optional()
   })
   .strict()
-  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to update');
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to update')
+  .superRefine(windowRefinement);
 export type UpdateEmailCampaignInput = z.infer<typeof updateEmailCampaignSchema>;
 
 export const addEmailCampaignRecipientsSchema = z
@@ -130,9 +176,41 @@ export const approveEmailCampaignSchema = z
   .strict();
 export type ApproveEmailCampaignInput = z.infer<typeof approveEmailCampaignSchema>;
 
+/** Start, resume and cancel are deliberate: the person confirms. Pause needs no confirmation. */
+export const emailCampaignActionSchema = z
+  .object({
+    confirm: z.literal(true, { errorMap: () => ({ message: 'Confirm first' }) })
+  })
+  .strict();
+export type EmailCampaignActionInput = z.infer<typeof emailCampaignActionSchema>;
+
+export const pauseEmailCampaignSchema = z
+  .object({
+    reason: z
+      .string()
+      .transform((v) => v.replace(CONTROL_CHARS, '').trim())
+      .pipe(z.string().max(300))
+      .optional()
+  })
+  .strict();
+export type PauseEmailCampaignInput = z.infer<typeof pauseEmailCampaignSchema>;
+
+export const EMAIL_CAMPAIGN_RECIPIENT_STATUSES = [
+  'READY',
+  'BLOCKED',
+  'ACTIVE',
+  'COMPLETED',
+  'SKIPPED',
+  'BOUNCED',
+  'COMPLAINED',
+  'UNSUBSCRIBED',
+  'FAILED',
+  'CANCELLED'
+] as const;
+
 export const listEmailCampaignRecipientsQuerySchema = z
   .object({
-    status: z.enum(['READY', 'BLOCKED', 'ALL']).default('ALL'),
+    status: z.enum([...EMAIL_CAMPAIGN_RECIPIENT_STATUSES, 'ALL']).default('ALL'),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(200).default(50)
   })
@@ -152,6 +230,21 @@ export interface EmailCampaignCounts {
   ready: number;
   blocked: number;
   blockedByReason: Record<string, number>;
+  /** Recipients per status (ACTIVE, COMPLETED, BOUNCED, ...). */
+  byStatus: Record<string, number>;
+}
+
+/** Emails of a campaign by what happened to them (step C). */
+export interface EmailCampaignSendStats {
+  queued: number;
+  sent: number;
+  delivered: number;
+  bounced: number;
+  complained: number;
+  failed: number;
+  skipped: number;
+  /** Emails queued since today's window opened (counts against the daily limit). */
+  today: number;
 }
 
 export interface EmailCampaignDto {
@@ -166,12 +259,22 @@ export interface EmailCampaignDto {
   allowedCountries: string[];
   unknownBasisPolicy: UnknownBasisPolicy;
   dailyLimit: number;
+  timezone: string;
+  sendWindowStart: string;
+  sendWindowEnd: string;
+  sendDays: number[];
+  pauseReason: string | null;
+  startedAt: string | Date | null;
+  pausedAt: string | Date | null;
+  completedAt: string | Date | null;
+  cancelledAt: string | Date | null;
   approvedAt: string | Date | null;
   approvedByName: string | null;
   createdAt: string | Date;
   updatedAt: string | Date;
   steps: EmailCampaignStepDto[];
   counts: EmailCampaignCounts;
+  sendStats: EmailCampaignSendStats;
 }
 
 export interface EmailCampaignRecipientDto {
@@ -184,6 +287,9 @@ export interface EmailCampaignRecipientDto {
   status: string;
   blockReason: string | null;
   blockDetail: string | null;
+  currentStep: number;
+  nextSendAt: string | Date | null;
+  lastSentAt: string | Date | null;
 }
 
 export interface EmailCampaignPreviewDto {

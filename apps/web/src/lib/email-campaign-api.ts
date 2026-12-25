@@ -20,8 +20,14 @@ export interface EmailCampaignForm {
   allowedCountries: string[];
   unknownBasisPolicy: UnknownBasisPolicy;
   dailyLimit: number;
+  timezone: string;
+  sendWindowStart: string;
+  sendWindowEnd: string;
+  sendDays: number[];
   steps: EmailCampaignStepForm[];
 }
+
+export type RecipientFilter = 'ALL' | 'READY' | 'BLOCKED' | 'ACTIVE' | 'COMPLETED' | 'SKIPPED' | 'BOUNCED' | 'COMPLAINED' | 'UNSUBSCRIBED' | 'FAILED' | 'CANCELLED';
 
 const base = '/email-campaigns';
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -32,7 +38,7 @@ export const emailCampaignApi = {
   create: (form: EmailCampaignForm) => request<EmailCampaignDto>(base, { method: 'POST', body: JSON.stringify(form) }),
   update: (id: string, form: Partial<EmailCampaignForm>) =>
     request<EmailCampaignDto>(one(id), { method: 'PATCH', body: JSON.stringify(form) }),
-  listRecipients: (id: string, status: 'READY' | 'BLOCKED' | 'ALL' = 'ALL', page = 1, limit = 100) =>
+  listRecipients: (id: string, status: RecipientFilter = 'ALL', page = 1, limit = 100) =>
     request<EmailCampaignRecipientDto[]>(`${one(id)}/recipients?status=${status}&page=${page}&limit=${limit}`),
   addRecipients: (id: string, leadIds: string[]) =>
     request<{ added: number; alreadyInCampaign: number; notFound: number; campaign: EmailCampaignDto }>(`${one(id)}/recipients`, {
@@ -45,7 +51,12 @@ export const emailCampaignApi = {
     request<EmailCampaignPreviewDto>(`${one(id)}/recipients/${encodeURIComponent(recipientId)}/preview`),
   review: (id: string) => request<EmailCampaignReviewDto>(`${one(id)}/review`, { method: 'POST' }),
   approve: (id: string, reviewHash: string) =>
-    request<EmailCampaignDto>(`${one(id)}/approve`, { method: 'POST', body: JSON.stringify({ confirm: true, reviewHash }) })
+    request<EmailCampaignDto>(`${one(id)}/approve`, { method: 'POST', body: JSON.stringify({ confirm: true, reviewHash }) }),
+  start: (id: string) => request<EmailCampaignDto>(`${one(id)}/start`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  pause: (id: string, reason?: string) =>
+    request<EmailCampaignDto>(`${one(id)}/pause`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  resume: (id: string) => request<EmailCampaignDto>(`${one(id)}/resume`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  cancel: (id: string) => request<EmailCampaignDto>(`${one(id)}/cancel`, { method: 'POST', body: JSON.stringify({ confirm: true }) })
 };
 
 /** Plain-language text for each block reason (shown next to a contact). */
@@ -56,8 +67,51 @@ export const BLOCK_REASON_LABELS: Record<string, string> = {
   LAWFUL_BASIS_UNKNOWN: 'No lawful basis recorded',
   COUNTRY_NOT_ALLOWED: 'Country not allowed in this campaign',
   DUPLICATE_EMAIL: 'Same email as another contact in this campaign',
-  MISSING_FIELD: 'A template field is empty'
+  MISSING_FIELD: 'A template field is empty',
+  CONTACT_STOPPED: 'Contact had already stopped',
+  STEP_MISSING: 'This email step no longer exists'
 };
+
+/** What a contact's status means once sending started. */
+export const RECIPIENT_STATUS_LABELS: Record<string, string> = {
+  READY: 'Ready',
+  BLOCKED: 'Blocked',
+  ACTIVE: 'In sequence',
+  COMPLETED: 'All emails sent',
+  SKIPPED: 'Skipped at send time',
+  BOUNCED: 'Bounced',
+  COMPLAINED: 'Marked as spam',
+  UNSUBSCRIBED: 'Unsubscribed',
+  FAILED: 'Failed',
+  CANCELLED: 'Cancelled'
+};
+
+/** Time zones offered for the send window (the main European markets first). */
+export const CAMPAIGN_TIME_ZONES: string[] = [
+  'Europe/Berlin',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Madrid',
+  'Europe/Rome',
+  'Europe/Amsterdam',
+  'Europe/Brussels',
+  'Europe/Vienna',
+  'Europe/Zurich',
+  'Europe/Stockholm',
+  'Europe/Copenhagen',
+  'Europe/Oslo',
+  'Europe/Helsinki',
+  'Europe/Warsaw',
+  'Europe/Prague',
+  'Europe/Lisbon',
+  'Europe/Dublin',
+  'Europe/Athens',
+  'Europe/Bucharest',
+  'Asia/Dhaka',
+  'UTC'
+];
+
+export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function blockReasonLabel(reason: string | null, detail?: string | null): string {
   if (!reason) return '';
@@ -67,7 +121,7 @@ export function blockReasonLabel(reason: string | null, detail?: string | null):
 
 export const CAMPAIGN_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Draft',
-  APPROVED: 'Approved — not sending yet',
+  APPROVED: 'Approved — ready to start',
   RUNNING: 'Sending',
   PAUSED: 'Paused',
   COMPLETED: 'Completed',

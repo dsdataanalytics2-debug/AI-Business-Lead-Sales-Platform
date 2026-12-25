@@ -1,12 +1,20 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — M10 campaign engine, step B)
+## Last session summary (2026-12-25 — M10 campaign engine, step C)
+- Sending engine built: Approve, then **Start sending** (outreach:manage, with a confirmation); Pause, Resume, Cancel; every action audited. Migration `20261225140000_email_campaign_sending` (send window fields on campaigns, sequence fields on recipients, new `email_campaign_messages`).
+- Worker: scheduler every minute (Redis lock) queues emails only in the campaign window, spread over the day, within the campaign daily limit, the mailbox warm-up (50/day week 1 → 2000) and `SMTP_DAILY_LIMIT`; rate-limited sender re-checks suppression, country, lawful basis and template fields before each email; follow-ups after the step delay; campaign completes on its own. Auto-pause on bounces/complaints, broken login or refused content. Off until `CAMPAIGN_SENDING_ENABLED=true`.
+- SES events: `POST /api/v1/webhooks/ses` (SNS signature + topic check, de-duplicated): delivered, bounced (address suppressed), complaint (suppressed), reject. IMAP bounce reader and the unsubscribe link also update campaign contacts. SMTP provider adds `X-SES-CONFIGURATION-SET` and the `lm_id` tag when `SES_CONFIGURATION_SET` is set.
+- Web: builder has time zone, hours and days; section 5 Sending with numbers and the controls; list shows sent and bounced.
+- Verified: typecheck passes in all workspaces; full suite 173 files / 2698 tests passed; web build passes. Migration applied to dev and test databases. No real email was sent (fake and mock providers only).
+- Next: step D (signed click links, reply detection over IMAP, stop follow-ups on reply). Owner: SES setup incl. section 9 (SNS) in `docs/ops/aws-ses-setup.md`; sign off M10 steps B and C.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step B)
 - Rule 2.1.7 amended with the owner's approval: campaign email needs one human approval of the whole campaign; every email is still checked. Milestone M10 added. Sending will go through AWS SES (SMTP), replies to a Hostinger mailbox; owner steps in `docs/ops/aws-ses-setup.md`; spec in `docs/build-specs/M10-campaign-engine.md`.
 - Step B (builder) done: tables `email_campaigns`, `email_campaign_steps`, `email_campaign_recipients` (migration `20261225090000_add_email_campaigns`); `/api/v1/email-campaigns` (create, edit, contacts, per-contact preview, review, approve with review hash + confirmation; approval needs outreach:manage). Recipient checks: suppression (batch), email, duplicate email, allowed country, lawful basis (block or treat as legitimate interest), template fields. Any change after approval resets to DRAFT. Web: Campaigns → Email campaigns tab, `/campaigns/new` and `/campaigns/<id>` builder. Nothing is sent yet.
 - Verified: typecheck passes in all workspaces; full suite 168 files passed (2 Redis suites re-run after restarting Memurai); web build passes. Migration applied to dev and test databases.
 - Next: step C (sending engine: queue, warm-up, caps, send window, pause/stop, SES events). Owner: AWS SES setup, sign off M10 step B.
 
-## Previous session summary (2026-12-24, third session — page reorganization)
+## Earlier session summary (2026-12-24, third session — page reorganization)
 - Sidebar grouped by the order of the work: Find buyers (Products, Buyer Missions — was "AI Sales Engine", Business Search), CRM (Contacts = list, pipeline board and Add/Import as tabs), Outreach (Campaigns, Demo Library — was "StoreMate Demos"), Admin. Campaign modal shows the real load error and links to import / Buyer Missions / Business Search when there are no contacts.
 - Demo Library: many demos per product (`demo_library_items`, migration `20261224180000_add_demo_library_items`), `/api/v1/demo-library` (read: demos:generate, write: demos:manage, audit-logged). The lead page lists demos that fit the lead's industry and likely language (suppressed lead → 409, sales executive → assigned leads only); "Use in next draft" sends `demoLibraryItemId` and the server adds that active demo's link to the draft body, which still needs approval. Per-lead StoreMate demo sites are a tab of the same page.
 - Buyer Missions: select buyers (not saved, not Do Not Contact) and "Save selected to CRM" — up to 50 per run, 2 at a time, through the existing one-buyer save request; per-buyer failures are listed.

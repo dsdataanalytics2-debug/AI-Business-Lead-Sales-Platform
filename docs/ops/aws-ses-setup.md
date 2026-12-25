@@ -102,15 +102,26 @@ protect the account.
    credentials file once. These SMTP credentials are not the same as an IAM access key.
 3. Keep the file safe (password manager). You need it only for the server's `.env`.
 
-## 9. Bounce and complaint notifications (needed for M10 step C)
+## 9. Bounce and complaint notifications
 
-SES can report every delivery, bounce and complaint. The app will receive these over HTTPS. Set this up
-when the M10 sending engine is ready; the endpoint URL will be given then.
+SES reports every delivery, bounce and complaint. With SES, bounces do **not** come back to the Hostinger
+mailbox, so this step is required before real sending: without it the app cannot stop emailing bad
+addresses or pause on complaints.
 
 1. SES → **Configuration sets → Create set** (for example `leadatlas-campaigns`).
-2. **Event destinations → Add destination → Amazon SNS**, events: *Send, Delivery, Bounce, Complaint,
-   Reject*.
-3. Create an SNS topic, then add an **HTTPS subscription** to the app's webhook URL (to be provided).
+2. SNS → **Topics → Create topic**, type **Standard** (for example `leadatlas-ses-events`), in the same
+   region. Copy its **ARN** (`arn:aws:sns:<region>:<account>:leadatlas-ses-events`).
+3. Back in the configuration set: **Event destinations → Add destination → Amazon SNS**, choose the topic,
+   events: *Delivery, Bounce, Complaint, Reject* (Send is optional).
+4. Put `SES_CONFIGURATION_SET` (worker) and `SES_SNS_TOPIC_ARN` (API) in the server `.env` (step 10)
+   and restart the API and the worker. The app then adds the configuration set and a message tag
+   (`lm_id`) to every email, so each event is matched to the right email.
+5. SNS → the topic → **Create subscription**, protocol **HTTPS**, endpoint
+   `https://<your-app-domain>/api/v1/webhooks/ses`. The app checks Amazon's signature, accepts only the
+   topic in `SES_SNS_TOPIC_ARN` and confirms the subscription itself; after a few seconds the
+   subscription shows **Confirmed**.
+6. Test: in the SES console send a test email to `bounce@simulator.amazonses.com` with the configuration
+   set. The subscription's delivery status should show success, and the API log shows the event.
 
 ## 10. Put the settings on the server
 
@@ -133,9 +144,18 @@ IMAP_HOST=imap.hostinger.com
 IMAP_PORT=993
 IMAP_USER=sales@your-domain.com
 IMAP_PASS=<Hostinger mailbox password>
+
+# Campaign sending (worker) and SES events (API)
+SES_CONFIGURATION_SET=leadatlas-campaigns
+SES_SNS_TOPIC_ARN=arn:aws:sns:<region>:<account>:leadatlas-ses-events
+CAMPAIGN_SEND_RATE_PER_SECOND=1            # at or below the SES maximum send rate
+CAMPAIGN_SENDING_ENABLED=true              # last: only after every step above works
 ```
 
-`SMTP_FROM_EMAIL` must be on the domain verified in step 3. Restart the worker after changing `.env`.
+`SMTP_FROM_EMAIL` must be on the domain verified in step 3. Restart the API and the worker after changing
+`.env`. Campaign sending stays off until `CAMPAIGN_SENDING_ENABLED=true`; even then only campaigns a person
+approved and started are sent, Monday to Friday in the campaign's hours by default, under the warm-up
+limits (50 a day in week 1, then 100, 200, 400, 800, 1200 and 2000) and never above `SMTP_DAILY_LIMIT`.
 
 ## Checklist
 
@@ -147,5 +167,5 @@ IMAP_PASS=<Hostinger mailbox password>
 - [ ] Sandbox test: SPF, DKIM, DMARC all PASS
 - [ ] Production access approved; daily quota noted
 - [ ] SMTP credentials stored safely
-- [ ] Configuration set + SNS (when M10 step C is ready)
+- [ ] Configuration set + SNS topic + HTTPS subscription confirmed, simulator bounce received
 - [ ] Server `.env` filled, worker restarted

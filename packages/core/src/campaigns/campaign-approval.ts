@@ -15,6 +15,8 @@ export interface CampaignApprovalSnapshot {
   steps: readonly { stepNumber: number; delayDays: number; subjectTemplate: string; bodyTemplate: string }[];
   /** Lead ids of READY recipients. */
   readyLeadIds: readonly string[];
+  /** Send window (time zone, hours, days); part of what is approved. */
+  schedule?: { timezone: string; start: string; end: string; days: readonly number[] };
 }
 
 export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot): string {
@@ -28,7 +30,17 @@ export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot):
     steps: [...snapshot.steps]
       .sort((a, b) => a.stepNumber - b.stepNumber)
       .map((s) => [s.stepNumber, s.delayDays, s.subjectTemplate, s.bodyTemplate]),
-    readyLeadIds: [...snapshot.readyLeadIds].sort()
+    readyLeadIds: [...snapshot.readyLeadIds].sort(),
+    ...(snapshot.schedule
+      ? {
+          schedule: [
+            snapshot.schedule.timezone,
+            snapshot.schedule.start,
+            snapshot.schedule.end,
+            [...snapshot.schedule.days].sort((a, b) => a - b)
+          ]
+        }
+      : {})
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }

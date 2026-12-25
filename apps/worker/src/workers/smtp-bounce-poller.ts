@@ -15,7 +15,9 @@ import defaultPrisma, { type PrismaClient } from '@leadmate/db';
 import {
   OutreachWebhookEventProcessor,
   parseBounceMessage,
-  bounceToOutreachEvent
+  bounceToOutreachEvent,
+  applyCampaignEmailEvent,
+  campaignMessageIdFromHeader
 } from '@leadmate/core';
 import { logger } from '../config/logger.js';
 
@@ -28,6 +30,8 @@ export interface BounceProcessingSummary {
   bounces: number;
   failedDeliveries: number;
   suppressed: number;
+  /** Campaign emails (M10) marked bounced. */
+  campaignBounces: number;
 }
 
 /** True for statuses that mean the address itself is bad. */
@@ -41,7 +45,7 @@ export async function processBounceSources(
 ): Promise<BounceProcessingSummary> {
   const prisma = deps.prisma ?? defaultPrisma;
   const processor = deps.processor ?? new OutreachWebhookEventProcessor({ prisma });
-  const summary: BounceProcessingSummary = { scanned: 0, bounces: 0, failedDeliveries: 0, suppressed: 0 };
+  const summary: BounceProcessingSummary = { scanned: 0, bounces: 0, failedDeliveries: 0, suppressed: 0, campaignBounces: 0 };
 
   for await (const source of sources) {
     summary.scanned++;
@@ -51,7 +55,24 @@ export async function processBounceSources(
     summary.bounces++;
 
     const result = await processor.processEvent(event);
-    if (!result.matched || !result.deliveryId) continue;
+    if (!result.matched || !result.deliveryId) {
+      // Not a single outreach delivery: it may be a campaign email (same Message-ID scheme).
+      const campaignMessageId = campaignMessageIdFromHeader(bounce.deliveryId) ?? campaignMessageIdFromHeader(bounce.originalMessageId);
+      if (campaignMessageId) {
+        const applied = await applyCampaignEmailEvent(
+          {
+            messageId: campaignMessageId,
+            type: 'BOUNCE',
+            suppressAddress: isAddressFailure(bounce.status),
+            detail: bounce.status ? `status ${bounce.status}` : null,
+            source: 'smtp-bounce'
+          },
+          prisma
+        );
+        if (applied.changed) summary.campaignBounces++;
+      }
+      continue;
+    }
     if (result.newStatus === 'FAILED' && result.previousStatus !== 'FAILED') summary.failedDeliveries++;
 
     if (isAddressFailure(bounce.status)) {

@@ -1,9 +1,10 @@
 /**
- * M10 Email Campaign Service (step B: builder, checks, approval).
+ * M10 Email Campaign Service: builder, checks, approval (step B) and the
+ * start / pause / resume / cancel controls (step C).
  *
  * Rule 2.1.7 (amended 2026-12-24): nothing is sent until a person approves the
- * whole campaign. This service only builds, checks and approves campaigns;
- * sending is the worker's job (step C) and re-checks every email.
+ * whole campaign and starts it. This service never sends: the worker does,
+ * and re-checks every email.
  * Every query is scoped by organization; every change writes an AuditLog row.
  */
 
@@ -20,11 +21,16 @@ import {
   type EmailCampaignPreviewDto,
   type EmailCampaignReviewDto,
   type EmailCampaignStepInput,
+  type EmailCampaignSendStats,
+  type PauseEmailCampaignInput,
   type UnknownBasisPolicy
 } from '@leadmate/shared';
 import {
+  buildCampaignTemplateValues,
   checkCampaignRecipient,
   computeCampaignApprovalHash,
+  pauseEmailCampaign,
+  sendWindowState,
   findUnknownTemplateVariables,
   hasBrokenPlaceholder,
   pickRecipientEmail,
@@ -53,16 +59,6 @@ const campaignInclude = {
 } satisfies Prisma.EmailCampaignInclude;
 
 type CampaignRecord = Prisma.EmailCampaignGetPayload<{ include: typeof campaignInclude }>;
-
-const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
-function countryName(code: string | null | undefined): string | null {
-  if (!code) return null;
-  try {
-    return countryNames.of(code.toUpperCase()) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 function templateErrors(steps: readonly EmailCampaignStepInput[]): string[] {
   const errors: string[] = [];
@@ -117,11 +113,12 @@ export class EmailCampaignService {
         })
       : [];
     const result = new Map<string, EmailCampaignCounts>();
-    for (const id of campaignIds) result.set(id, { total: 0, ready: 0, blocked: 0, blockedByReason: {} });
+    for (const id of campaignIds) result.set(id, { total: 0, ready: 0, blocked: 0, blockedByReason: {}, byStatus: {} });
     for (const row of rows) {
       const c = result.get(row.campaignId)!;
       const n = row._count._all;
       c.total += n;
+      c.byStatus[row.status] = (c.byStatus[row.status] ?? 0) + n;
       if (row.status === 'READY') c.ready += n;
       if (row.status === 'BLOCKED') {
         c.blocked += n;
@@ -132,7 +129,49 @@ export class EmailCampaignService {
     return result;
   }
 
-  private toDto(c: CampaignRecord, counts: EmailCampaignCounts): EmailCampaignDto {
+  private async sendStats(
+    campaigns: readonly CampaignRecord[],
+    organizationId: string,
+    now: Date = new Date()
+  ): Promise<Map<string, EmailCampaignSendStats>> {
+    const ids = campaigns.map((c) => c.id);
+    const rows = ids.length
+      ? await prisma.emailCampaignMessage.groupBy({
+          by: ['campaignId', 'status'],
+          where: { organizationId, campaignId: { in: ids } },
+          _count: { _all: true }
+        })
+      : [];
+    const result = new Map<string, EmailCampaignSendStats>();
+    for (const c of campaigns) {
+      const stats: EmailCampaignSendStats = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, skipped: 0, today: 0 };
+      for (const r of rows.filter((x) => x.campaignId === c.id)) {
+        const n = r._count._all;
+        if (['QUEUED', 'RETRY', 'SENDING'].includes(r.status)) stats.queued += n;
+        // "sent" counts every email that left the mailbox, whatever happened next.
+        if (['SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED'].includes(r.status)) stats.sent += n;
+        if (r.status === 'DELIVERED') stats.delivered += n;
+        if (r.status === 'BOUNCED') stats.bounced += n;
+        if (r.status === 'COMPLAINED') stats.complained += n;
+        if (r.status === 'FAILED') stats.failed += n;
+        if (r.status === 'SKIPPED') stats.skipped += n;
+      }
+      if (c.status === EmailCampaignStatus.RUNNING || c.status === EmailCampaignStatus.PAUSED) {
+        const window = sendWindowState(
+          { timezone: c.timezone, start: c.sendWindowStart, end: c.sendWindowEnd, days: c.sendDays },
+          now
+        );
+        const since = window.openedAt ?? new Date(now.getTime() - 24 * 3600 * 1000);
+        stats.today = await prisma.emailCampaignMessage.count({
+          where: { organizationId, campaignId: c.id, queuedAt: { gte: since }, status: { not: 'SKIPPED' } }
+        });
+      }
+      result.set(c.id, stats);
+    }
+    return result;
+  }
+
+  private toDto(c: CampaignRecord, counts: EmailCampaignCounts, sendStats: EmailCampaignSendStats): EmailCampaignDto {
     return {
       id: c.id,
       organizationId: c.organizationId,
@@ -145,6 +184,15 @@ export class EmailCampaignService {
       allowedCountries: c.allowedCountries,
       unknownBasisPolicy: c.unknownBasisPolicy as UnknownBasisPolicy,
       dailyLimit: c.dailyLimit,
+      timezone: c.timezone,
+      sendWindowStart: c.sendWindowStart,
+      sendWindowEnd: c.sendWindowEnd,
+      sendDays: c.sendDays,
+      pauseReason: c.pauseReason,
+      startedAt: c.startedAt,
+      pausedAt: c.pausedAt,
+      completedAt: c.completedAt,
+      cancelledAt: c.cancelledAt,
       approvedAt: c.approvedAt,
       approvedByName: c.approvedByUser?.name ?? null,
       createdAt: c.createdAt,
@@ -156,30 +204,26 @@ export class EmailCampaignService {
         subjectTemplate: s.subjectTemplate,
         bodyTemplate: s.bodyTemplate
       })),
-      counts
+      counts,
+      sendStats
     };
   }
 
   private async dto(id: string, organizationId: string): Promise<EmailCampaignDto> {
     const campaign = await this.load(id, organizationId);
     const counts = await this.counts([id], organizationId);
-    return this.toDto(campaign, counts.get(id)!);
+    const stats = await this.sendStats([campaign], organizationId);
+    return this.toDto(campaign, counts.get(id)!, stats.get(id)!);
   }
 
   private templateValues(
     campaign: CampaignRecord,
     lead: { name: string; city: string; country: string; category: string }
   ): CampaignTemplateValues {
-    const demoActive = campaign.demoLibraryItem?.status === 'ACTIVE';
-    return {
-      business_name: lead.name,
-      city: lead.city,
-      country: countryName(lead.country),
-      category: lead.category,
-      demo_link: demoActive ? campaign.demoLibraryItem?.demoUrl : null,
-      demo_title: demoActive ? campaign.demoLibraryItem?.title : null,
-      sender_name: campaign.organization.name
-    };
+    return buildCampaignTemplateValues(
+      { organizationName: campaign.organization.name, demo: campaign.demoLibraryItem },
+      lead
+    );
   }
 
   private async audit(
@@ -218,6 +262,10 @@ export class EmailCampaignService {
           allowedCountries: input.allowedCountries,
           unknownBasisPolicy: input.unknownBasisPolicy,
           dailyLimit: input.dailyLimit,
+          timezone: input.timezone,
+          sendWindowStart: input.sendWindowStart,
+          sendWindowEnd: input.sendWindowEnd,
+          sendDays: input.sendDays,
           steps: {
             // organizationId comes from the campaign (composite relation).
             create: input.steps.map((step, index) => ({
@@ -251,7 +299,8 @@ export class EmailCampaignService {
       campaigns.map((c) => c.id),
       ctx.organizationId
     );
-    return campaigns.map((c) => this.toDto(c, counts.get(c.id)!));
+    const stats = await this.sendStats(campaigns, ctx.organizationId);
+    return campaigns.map((c) => this.toDto(c, counts.get(c.id)!, stats.get(c.id)!));
   }
 
   async get(id: string, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
@@ -266,6 +315,12 @@ export class EmailCampaignService {
       if (errors.length > 0) throw new ValidationError(errors[0], { problems: errors });
     }
     await this.assertReferences(input.productId, input.demoLibraryItemId, ctx.organizationId);
+    const start = input.sendWindowStart ?? campaign.sendWindowStart;
+    const end = input.sendWindowEnd ?? campaign.sendWindowEnd;
+    const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    if (minutes(end) - minutes(start) < 60) {
+      throw new ValidationError('The sending window must be at least one hour, ending after it starts');
+    }
 
     await prisma.$transaction(async (tx) => {
       const data: Prisma.EmailCampaignUncheckedUpdateManyInput = { ...this.resetApproval };
@@ -275,6 +330,10 @@ export class EmailCampaignService {
       if (input.allowedCountries !== undefined) data.allowedCountries = input.allowedCountries;
       if (input.unknownBasisPolicy !== undefined) data.unknownBasisPolicy = input.unknownBasisPolicy;
       if (input.dailyLimit !== undefined) data.dailyLimit = input.dailyLimit;
+      if (input.timezone !== undefined) data.timezone = input.timezone;
+      if (input.sendWindowStart !== undefined) data.sendWindowStart = input.sendWindowStart;
+      if (input.sendWindowEnd !== undefined) data.sendWindowEnd = input.sendWindowEnd;
+      if (input.sendDays !== undefined) data.sendDays = input.sendDays;
 
       // Guarded on status, so a campaign that started meanwhile is not changed.
       const updated = await tx.emailCampaign.updateMany({
@@ -383,6 +442,8 @@ export class EmailCampaignService {
    */
   async recheck(id: string, organizationId: string): Promise<void> {
     const campaign = await this.load(id, organizationId);
+    // Once sending started, statuses belong to the sender; it re-checks every email itself.
+    if (!EDITABLE.includes(campaign.status)) return;
     const recipients = await prisma.emailCampaignRecipient.findMany({
       where: { campaignId: id, organizationId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -431,8 +492,15 @@ export class EmailCampaignService {
       });
       if (email && result.reason !== 'DUPLICATE_EMAIL') seenEmails.add(email);
 
-      const key = JSON.stringify([email, result.status, result.reason, result.detail]);
-      const group = groups.get(key) ?? { ids: [], email, status: result.status, reason: result.reason, detail: result.detail };
+      // After approval a check may block a contact (e.g. newly suppressed) but never
+      // unblock one: only contacts a person approved may be emailed.
+      const keepBlocked = campaign.status === EmailCampaignStatus.APPROVED && r.status === 'BLOCKED' && result.status === 'READY';
+      const outcome = keepBlocked
+        ? { email: r.email, status: r.status, reason: r.blockReason, detail: r.blockDetail }
+        : { email, status: result.status, reason: result.reason, detail: result.detail };
+
+      const key = JSON.stringify([outcome.email, outcome.status, outcome.reason, outcome.detail]);
+      const group = groups.get(key) ?? { ids: [], ...outcome };
       group.ids.push(r.id);
       groups.set(key, group);
     }
@@ -478,7 +546,10 @@ export class EmailCampaignService {
         email: r.email,
         status: r.status,
         blockReason: r.blockReason,
-        blockDetail: r.blockDetail
+        blockDetail: r.blockDetail,
+        currentStep: r.currentStep,
+        nextSendAt: r.nextSendAt,
+        lastSentAt: r.lastSentAt
       })),
       total,
       page: query.page,
@@ -535,7 +606,13 @@ export class EmailCampaignService {
       unknownBasisPolicy: campaign.unknownBasisPolicy,
       dailyLimit: campaign.dailyLimit,
       steps: campaign.steps,
-      readyLeadIds: ready.map((r) => r.leadId)
+      readyLeadIds: ready.map((r) => r.leadId),
+      schedule: {
+        timezone: campaign.timezone,
+        start: campaign.sendWindowStart,
+        end: campaign.sendWindowEnd,
+        days: campaign.sendDays
+      }
     });
     return { campaignId: id, counts, reviewHash, canApprove: problems.length === 0, problems };
   }
@@ -566,6 +643,92 @@ export class EmailCampaignService {
         approvalHash: review.reviewHash,
         ready: review.counts.ready,
         blocked: review.counts.blocked
+      });
+    });
+    return this.dto(id, ctx.organizationId);
+  }
+
+  /** APPROVED → RUNNING. READY contacts become ACTIVE; the worker starts sending in the window. */
+  async start(id: string, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
+    const campaign = await this.load(id, ctx.organizationId);
+    if (campaign.status !== EmailCampaignStatus.APPROVED || !campaign.approvalHash) {
+      throw new ConflictError('Only an approved campaign can be started', { status: campaign.status });
+    }
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.emailCampaign.updateMany({
+        where: { id, organizationId: ctx.organizationId, status: EmailCampaignStatus.APPROVED },
+        data: { status: EmailCampaignStatus.RUNNING, startedAt: now, pauseReason: null, pausedAt: null }
+      });
+      if (updated.count === 0) throw new ConflictError('The campaign changed meanwhile; reload it');
+      const activated = await tx.emailCampaignRecipient.updateMany({
+        where: { campaignId: id, organizationId: ctx.organizationId, status: 'READY' },
+        data: { status: 'ACTIVE', currentStep: 0, nextSendAt: now }
+      });
+      if (activated.count === 0) throw new ValidationError('No contact is ready to receive this campaign');
+      await this.audit(tx, ctx, 'email_campaign.started', id, { contacts: activated.count, approvalHash: campaign.approvalHash });
+    });
+    return this.dto(id, ctx.organizationId);
+  }
+
+  async pause(id: string, input: PauseEmailCampaignInput, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
+    const campaign = await this.load(id, ctx.organizationId);
+    if (campaign.status !== EmailCampaignStatus.RUNNING) {
+      throw new ConflictError('Only a sending campaign can be paused', { status: campaign.status });
+    }
+    const reason = input.reason ? `Paused by a team member: ${input.reason}` : 'Paused by a team member';
+    const paused = await pauseEmailCampaign(prisma, { campaignId: id, organizationId: ctx.organizationId, reason, userId: ctx.userId });
+    if (!paused) throw new ConflictError('The campaign changed meanwhile; reload it');
+    return this.dto(id, ctx.organizationId);
+  }
+
+  async resume(id: string, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
+    const campaign = await this.load(id, ctx.organizationId);
+    if (campaign.status !== EmailCampaignStatus.PAUSED) {
+      throw new ConflictError('Only a paused campaign can be resumed', { status: campaign.status });
+    }
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.emailCampaign.updateMany({
+        where: { id, organizationId: ctx.organizationId, status: EmailCampaignStatus.PAUSED },
+        data: { status: EmailCampaignStatus.RUNNING, pauseReason: null, pausedAt: null }
+      });
+      if (updated.count === 0) throw new ConflictError('The campaign changed meanwhile; reload it');
+      await this.audit(tx, ctx, 'email_campaign.resumed', id, { previousPauseReason: campaign.pauseReason });
+    });
+    return this.dto(id, ctx.organizationId);
+  }
+
+  /** Stops the campaign for good: no further email of any step goes out. */
+  async cancel(id: string, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
+    const campaign = await this.load(id, ctx.organizationId);
+    const cancellable: string[] = [
+      EmailCampaignStatus.DRAFT,
+      EmailCampaignStatus.APPROVED,
+      EmailCampaignStatus.RUNNING,
+      EmailCampaignStatus.PAUSED
+    ];
+    if (!cancellable.includes(campaign.status)) {
+      throw new ConflictError('This campaign is already finished', { status: campaign.status });
+    }
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.emailCampaign.updateMany({
+        where: { id, organizationId: ctx.organizationId, status: { in: cancellable } },
+        data: { status: EmailCampaignStatus.CANCELLED, cancelledAt: now }
+      });
+      if (updated.count === 0) throw new ConflictError('The campaign changed meanwhile; reload it');
+      const stopped = await tx.emailCampaignRecipient.updateMany({
+        where: { campaignId: id, organizationId: ctx.organizationId, status: 'ACTIVE' },
+        data: { status: 'CANCELLED', nextSendAt: null, finishedAt: now }
+      });
+      const dropped = await tx.emailCampaignMessage.updateMany({
+        where: { campaignId: id, organizationId: ctx.organizationId, status: { in: ['QUEUED', 'RETRY'] } },
+        data: { status: 'SKIPPED', errorCode: 'CANCELLED', safeError: 'The campaign was cancelled', retryAt: null }
+      });
+      await this.audit(tx, ctx, 'email_campaign.cancelled', id, {
+        previousStatus: campaign.status,
+        contactsStopped: stopped.count,
+        emailsDropped: dropped.count
       });
     });
     return this.dto(id, ctx.organizationId);

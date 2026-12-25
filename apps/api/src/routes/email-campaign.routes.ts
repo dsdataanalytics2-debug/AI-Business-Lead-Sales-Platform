@@ -1,5 +1,6 @@
 /**
- * M10 Email campaign routes (step B: build, check, approve). Nothing here sends email.
+ * M10 Email campaign routes: build, check, approve (step B) and start / pause /
+ * resume / cancel (step C). Nothing here sends email: the worker does.
  */
 import { Router } from 'express';
 import { Permissions } from '@leadmate/shared';
@@ -30,3 +31,11 @@ emailCampaignRouter.post(
   requirePermission(Permissions.OUTREACH_MANAGE),
   c.approve
 );
+
+// Sending decisions are a sales manager or admin decision too. Pausing is open to anyone
+// who can edit campaigns, so sending can always be stopped quickly.
+const decide = [requireAuth, requirePermission(Permissions.CAMPAIGNS_MANAGE), requirePermission(Permissions.OUTREACH_MANAGE)];
+emailCampaignRouter.post('/:id/start', ...decide, c.start);
+emailCampaignRouter.post('/:id/resume', ...decide, c.resume);
+emailCampaignRouter.post('/:id/cancel', ...decide, c.cancel);
+emailCampaignRouter.post('/:id/pause', ...manage, c.pause);

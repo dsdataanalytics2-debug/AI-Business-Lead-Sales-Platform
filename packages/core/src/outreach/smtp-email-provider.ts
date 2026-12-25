@@ -53,6 +53,13 @@ export interface SmtpEmailProviderConfig {
   /** Public base URL of the API (where /api/v1/unsubscribe is served). */
   readonly unsubscribeBaseUrl: string;
   readonly unsubscribeSecret: string;
+  /**
+   * Amazon SES configuration set. When set, every email names it
+   * (X-SES-CONFIGURATION-SET) and carries the tag lm_id=<delivery id>
+   * (X-SES-MESSAGE-TAGS), so SES events can be matched back. SES removes
+   * both headers before delivery.
+   */
+  readonly sesConfigurationSet?: string;
 }
 
 export interface SmtpEmailDeliveryProviderOptions {
@@ -81,6 +88,9 @@ export function validateSmtpEmailConfig(config: SmtpEmailProviderConfig): void {
   }
   if (!/^https?:\/\//i.test(config.unsubscribeBaseUrl ?? '')) {
     throw new Error('SMTP email configuration error: unsubscribeBaseUrl must be an http(s) URL');
+  }
+  if (config.sesConfigurationSet !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(config.sesConfigurationSet)) {
+    throw new Error('SMTP email configuration error: sesConfigurationSet may only use letters, digits, - and _');
   }
   if (!config.unsubscribeSecret || config.unsubscribeSecret.length < UNSUBSCRIBE_SECRET_MIN_LENGTH) {
     throw new Error(`SMTP email configuration error: unsubscribeSecret must be at least ${UNSUBSCRIBE_SECRET_MIN_LENGTH} characters`);
@@ -138,7 +148,13 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       headers: {
         'List-Unsubscribe': `<${unsubscribeUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        'X-LeadMate-Delivery-Id': input.deliveryId
+        'X-LeadMate-Delivery-Id': input.deliveryId,
+        ...(this.config.sesConfigurationSet
+          ? {
+              'X-SES-CONFIGURATION-SET': this.config.sesConfigurationSet,
+              'X-SES-MESSAGE-TAGS': `lm_id=${input.deliveryId}`
+            }
+          : {})
       }
     };
   }

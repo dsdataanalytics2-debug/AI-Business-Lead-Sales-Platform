@@ -55,7 +55,7 @@ describe('SMTP bounce poller', () => {
       prisma: f.prisma,
       processor: f.processor
     });
-    expect(summary).toEqual({ scanned: 3, bounces: 2, failedDeliveries: 2, suppressed: 1 });
+    expect(summary).toEqual({ scanned: 3, bounces: 2, failedDeliveries: 2, suppressed: 1, campaignBounces: 0 });
     expect(f.events[0]).toMatchObject({ providerName: 'SMTP_EMAIL', providerMessageId: `<${DELIVERY}@acme.example>`, eventType: 'FAILED' });
     expect(f.suppressions).toEqual([
       expect.objectContaining({ organizationId: 'org-1', type: 'EMAIL', normalizedValue: 'nobody@shop.example', reason: 'INVALID', channelScope: 'EMAIL' })
@@ -69,5 +69,29 @@ describe('SMTP bounce poller', () => {
     expect(f.suppressions).toHaveLength(0);
     expect(isAddressFailure('5.1.10')).toBe(true);
     expect(isAddressFailure('5.2.2')).toBe(false);
+  });
+
+  it('looks up a campaign email (M10) when the bounce matches no single outreach delivery', async () => {
+    const lookups: string[] = [];
+    const processor = {
+      async processEvent() {
+        return { ok: true, duplicate: false, matched: false };
+      }
+    };
+    const prisma = {
+      emailCampaignMessage: {
+        findUnique: async ({ where }: any) => {
+          lookups.push(where.id);
+          return null;
+        }
+      }
+    };
+    const summary = await processBounceSources([bounceSource('5.1.1')], {
+      ownDomain: 'acme.example',
+      prisma: prisma as any,
+      processor: processor as any
+    });
+    expect(lookups).toEqual([DELIVERY]);
+    expect(summary).toMatchObject({ bounces: 1, failedDeliveries: 0, suppressed: 0, campaignBounces: 0 });
   });
 });

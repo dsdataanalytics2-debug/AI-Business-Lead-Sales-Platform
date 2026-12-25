@@ -5,7 +5,9 @@ import {
   updateEmailCampaignSchema,
   addEmailCampaignRecipientsSchema,
   approveEmailCampaignSchema,
-  listEmailCampaignRecipientsQuerySchema
+  listEmailCampaignRecipientsQuerySchema,
+  emailCampaignActionSchema,
+  pauseEmailCampaignSchema
 } from '@leadmate/shared';
 import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
 
@@ -78,5 +80,25 @@ export const emailCampaignController = {
   approve: wrap(async (req, res) => {
     const input = approveEmailCampaignSchema.parse(req.body);
     res.status(200).json({ data: await emailCampaignService.approve(uuid.parse(req.params.id), input, ctx(req)) });
+  }),
+
+  start: wrap(async (req, res) => {
+    emailCampaignActionSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.start(uuid.parse(req.params.id), ctx(req)) });
+  }),
+
+  pause: wrap(async (req, res) => {
+    const input = pauseEmailCampaignSchema.parse(req.body ?? {});
+    res.status(200).json({ data: await emailCampaignService.pause(uuid.parse(req.params.id), input, ctx(req)) });
+  }),
+
+  resume: wrap(async (req, res) => {
+    emailCampaignActionSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.resume(uuid.parse(req.params.id), ctx(req)) });
+  }),
+
+  cancel: wrap(async (req, res) => {
+    emailCampaignActionSchema.parse(req.body);
+    res.status(200).json({ data: await emailCampaignService.cancel(uuid.parse(req.params.id), ctx(req)) });
   })
 };

@@ -11,7 +11,7 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import prisma, { Prisma } from '@leadmate/db';
-import { verifyUnsubscribeToken, type UnsubscribeTokenPayload } from '@leadmate/core';
+import { markCampaignRecipientUnsubscribed, verifyUnsubscribeToken, type UnsubscribeTokenPayload } from '@leadmate/core';
 import { env } from '../config/env.js';
 import { unsubscribeRateLimiter } from '../middleware/rate-limiter.js';
 
@@ -112,6 +112,12 @@ unsubscribeRouter.post('/', unsubscribeRateLimiter, async (req: Request, res: Re
         }
       });
     });
+
+    // A campaign email's token carries its message id: stop that campaign's follow-ups for the contact.
+    // The SuppressionList entry above already blocks every future email; this only labels the contact.
+    if (payload.d) {
+      await markCampaignRecipientUnsubscribed(payload.d, payload.o).catch(() => false);
+    }
 
     page(res, 200, 'You are unsubscribed', '<p>You will not receive further emails from us at this address.</p>');
   } catch (err) {

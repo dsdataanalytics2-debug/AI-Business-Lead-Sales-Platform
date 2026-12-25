@@ -35,10 +35,15 @@ import {
   blockReasonLabel,
   parseCountryInput,
   CAMPAIGN_STATUS_LABELS,
+  CAMPAIGN_TIME_ZONES,
   DEFAULT_CAMPAIGN_STEPS,
+  RECIPIENT_STATUS_LABELS,
+  WEEKDAY_LABELS,
   type EmailCampaignForm,
-  type EmailCampaignStepForm
+  type EmailCampaignStepForm,
+  type RecipientFilter
 } from '@/lib/email-campaign-api';
+import { CampaignSendingPanel } from './campaign-sending-panel';
 
 export const TEMPLATE_VARIABLE_HELP: { name: string; meaning: string }[] = [
   { name: 'business_name', meaning: 'Business name' },
@@ -62,6 +67,10 @@ export function formFromCampaign(c: EmailCampaignDto): EmailCampaignForm {
     allowedCountries: c.allowedCountries,
     unknownBasisPolicy: c.unknownBasisPolicy,
     dailyLimit: c.dailyLimit,
+    timezone: c.timezone,
+    sendWindowStart: c.sendWindowStart,
+    sendWindowEnd: c.sendWindowEnd,
+    sendDays: c.sendDays,
     steps: c.steps.map((s) => ({ delayDays: s.delayDays, subjectTemplate: s.subjectTemplate, bodyTemplate: s.bodyTemplate }))
   };
 }
@@ -73,6 +82,10 @@ export const EMPTY_CAMPAIGN_FORM: EmailCampaignForm = {
   allowedCountries: [],
   unknownBasisPolicy: 'BLOCK',
   dailyLimit: 50,
+  timezone: 'Europe/Berlin',
+  sendWindowStart: '09:00',
+  sendWindowEnd: '17:00',
+  sendDays: [1, 2, 3, 4, 5],
   steps: DEFAULT_CAMPAIGN_STEPS
 };
 
@@ -288,7 +301,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   const [message, setMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
   const [recipients, setRecipients] = useState<EmailCampaignRecipientDto[]>([]);
-  const [recipientFilter, setRecipientFilter] = useState<'ALL' | 'READY' | 'BLOCKED'>('ALL');
+  const [recipientFilter, setRecipientFilter] = useState<RecipientFilter>('ALL');
   const [preview, setPreview] = useState<EmailCampaignPreviewDto | null>(null);
   const [review, setReview] = useState<EmailCampaignReviewDto | null>(null);
   const [confirmChecked, setConfirmChecked] = useState(false);
@@ -305,7 +318,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   };
 
   const loadRecipients = useCallback(
-    async (id: string, filter: 'ALL' | 'READY' | 'BLOCKED') => {
+    async (id: string, filter: RecipientFilter) => {
       try {
         setRecipients(await emailCampaignApi.listRecipients(id, filter, 1, 200));
       } catch (err: any) {
@@ -381,7 +394,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
     setMessage(null);
     try {
       applyCampaign(await emailCampaignApi.approve(campaign.id, review.reviewHash));
-      setMessage({ type: 'ok', text: 'Campaign approved. Nothing has been sent yet: sending is switched on in the next build step.' });
+      setMessage({ type: 'ok', text: 'Campaign approved. Nothing is sent until someone presses Start sending below.' });
     } catch (err: any) {
       setMessage({ type: 'error', text: err?.message || 'Could not approve the campaign' });
       setReview(null);
@@ -553,6 +566,66 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
               Treat as legitimate interest (B2B) — your decision, recorded at approval
             </label>
           </fieldset>
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Time zone of the sending window</span>
+            <select
+              value={form.timezone}
+              disabled={!editable}
+              onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+              className={inputClass}
+            >
+              {Array.from(new Set([form.timezone, ...CAMPAIGN_TIME_ZONES])).map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 text-xs text-slate-300">
+              <span>Send from</span>
+              <input
+                type="time"
+                value={form.sendWindowStart}
+                disabled={!editable}
+                onChange={(e) => setForm({ ...form, sendWindowStart: e.target.value })}
+                className={inputClass}
+              />
+            </label>
+            <label className="space-y-1 text-xs text-slate-300">
+              <span>until</span>
+              <input
+                type="time"
+                value={form.sendWindowEnd}
+                disabled={!editable}
+                onChange={(e) => setForm({ ...form, sendWindowEnd: e.target.value })}
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <fieldset className="space-y-1 text-xs text-slate-300 md:col-span-2">
+            <legend>Sending days</legend>
+            <div className="flex flex-wrap gap-2">
+              {WEEKDAY_LABELS.map((label, day) => (
+                <label key={label} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={form.sendDays.includes(day)}
+                    disabled={!editable}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        sendDays: e.target.checked
+                          ? [...form.sendDays, day].sort((a, b) => a - b)
+                          : form.sendDays.filter((d) => d !== day)
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </div>
       </section>
 
@@ -621,7 +694,10 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
               />
             )}
             <div role="tablist" aria-label="Contact status" className="flex gap-1 text-xs">
-              {(['ALL', 'READY', 'BLOCKED'] as const).map((f) => (
+              {(editable
+                ? (['ALL', 'READY', 'BLOCKED'] as const)
+                : (['ALL', 'ACTIVE', 'COMPLETED', 'BOUNCED', 'UNSUBSCRIBED', 'SKIPPED', 'BLOCKED'] as const)
+              ).map((f) => (
                 <button
                   key={f}
                   role="tab"
@@ -631,7 +707,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                     recipientFilter === f ? 'bg-purple-600/30 border-purple-500 text-white' : 'border-slate-800 text-slate-400'
                   }`}
                 >
-                  {f === 'ALL' ? 'All' : f === 'READY' ? 'Ready' : 'Blocked'}
+                  {f === 'ALL' ? 'All' : RECIPIENT_STATUS_LABELS[f] ?? f}
                 </button>
               ))}
             </div>
@@ -641,7 +717,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
               <ul className="max-h-80 overflow-y-auto divide-y divide-slate-800/60 border border-slate-800 rounded-lg">
                 {recipients.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
-                    {r.status === 'READY' ? (
+                    {['READY', 'ACTIVE', 'COMPLETED'].includes(r.status) ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
@@ -651,6 +727,13 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                     </Link>
                     <span className="text-slate-500">{r.country}</span>
                     <span className="font-mono text-[11px] text-slate-400">{r.email ?? '—'}</span>
+                    {!['READY', 'BLOCKED'].includes(r.status) && (
+                      <span className="text-slate-300">
+                        {RECIPIENT_STATUS_LABELS[r.status] ?? r.status}
+                        {r.currentStep > 0 ? ` · ${r.currentStep} sent` : ''}
+                        {r.status === 'ACTIVE' && r.nextSendAt ? ` · next ${new Date(r.nextSendAt).toLocaleDateString()}` : ''}
+                      </span>
+                    )}
                     {r.blockReason && <span className="text-amber-300">{blockReasonLabel(r.blockReason, r.blockDetail)}</span>}
                     <span className="ml-auto flex gap-1.5">
                       <button
@@ -771,6 +854,19 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
             </div>
           )}
         </section>
+      )}
+
+      {/* 5. Sending */}
+      {campaign && (
+        <CampaignSendingPanel
+          campaign={campaign}
+          canDecide={canApprove}
+          onChange={(c, text) => {
+            applyCampaign(c);
+            loadRecipients(c.id, recipientFilter);
+            setMessage({ type: 'ok', text });
+          }}
+        />
       )}
     </div>
   );

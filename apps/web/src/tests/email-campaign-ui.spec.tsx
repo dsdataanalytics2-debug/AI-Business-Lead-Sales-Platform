@@ -5,6 +5,7 @@ import { Role, type EmailCampaignDto } from '@leadmate/shared';
 import { EmailCampaignList } from '../components/campaigns/email-campaign-list.js';
 import { EmailCampaignBuilder } from '../components/campaigns/email-campaign-builder.js';
 import CampaignsPage from '../app/campaigns/page.js';
+import { CampaignSendingPanel, describeSchedule } from '../components/campaigns/campaign-sending-panel.js';
 import {
   blockReasonLabel,
   parseCountryInput,
@@ -52,6 +53,15 @@ const campaign: EmailCampaignDto = {
   allowedCountries: ['DE', 'AT'],
   unknownBasisPolicy: 'BLOCK',
   dailyLimit: 60,
+  timezone: 'Europe/Berlin',
+  sendWindowStart: '09:00',
+  sendWindowEnd: '17:00',
+  sendDays: [1, 2, 3, 4, 5],
+  pauseReason: null,
+  startedAt: null,
+  pausedAt: null,
+  completedAt: null,
+  cancelledAt: null,
   approvedAt: '2026-12-25',
   approvedByName: 'Manager',
   createdAt: '2026-12-25',
@@ -60,7 +70,8 @@ const campaign: EmailCampaignDto = {
     { id: 's1', stepNumber: 1, delayDays: 0, subjectTemplate: 'Hi', bodyTemplate: 'Text' },
     { id: 's2', stepNumber: 2, delayDays: 3, subjectTemplate: 'Re: Hi', bodyTemplate: 'Again' }
   ],
-  counts: { total: 10, ready: 7, blocked: 3, blockedByReason: { NO_EMAIL: 3 } }
+  counts: { total: 10, ready: 7, blocked: 3, blockedByReason: { NO_EMAIL: 3 }, byStatus: { READY: 7, BLOCKED: 3 } },
+  sendStats: { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, skipped: 0, today: 0 }
 };
 
 describe('Email campaigns UI', () => {
@@ -75,7 +86,7 @@ describe('Email campaigns UI', () => {
   it('lists campaigns with status, follow-ups and contact counts', () => {
     const html = renderToStaticMarkup(<EmailCampaignList initialCampaigns={[campaign]} />);
     expect(html).toContain('href="/campaigns/c1"');
-    expect(html).toContain('Approved — not sending yet');
+    expect(html).toContain('Approved — ready to start');
     expect(html).toContain('1 email + 1 follow-up');
     expect(html).toContain('60 / day');
     expect(html).toContain('DE, AT');
@@ -105,5 +116,38 @@ describe('Email campaigns UI', () => {
     }
     expect(blockReasonLabel('COUNTRY_NOT_ALLOWED', 'US')).toBe('Country not allowed in this campaign (US)');
     expect(parseCountryInput('de, at;fr  GBR x DE')).toEqual(['DE', 'AT', 'FR']);
+  });
+
+  it('an approved campaign starts only after the manager confirms; others are told who starts it', () => {
+    const html = renderToStaticMarkup(<CampaignSendingPanel campaign={campaign} canDecide onChange={() => {}} />);
+    expect(html).toContain('5. Sending');
+    expect(html).toContain('Start sending to the 7 ready contacts');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Start sending/);
+    expect(html).toContain('Mon, Tue, Wed, Thu, Fri · 09:00–17:00 (Europe/Berlin)');
+    const viewer = renderToStaticMarkup(<CampaignSendingPanel campaign={campaign} canDecide={false} onChange={() => {}} />);
+    expect(viewer).toContain('A sales manager or admin starts the campaign.');
+    expect(viewer).not.toContain('Start sending to');
+  });
+
+  it('a paused campaign shows why it paused, its numbers, and Resume', () => {
+    const paused: EmailCampaignDto = {
+      ...campaign,
+      status: 'PAUSED',
+      pauseReason: 'Paused automatically: 3 of 40 emails bounced (7.5%). Remove bad addresses before resuming.',
+      counts: { ...campaign.counts, byStatus: { ACTIVE: 30, BOUNCED: 3, COMPLETED: 4 } },
+      sendStats: { queued: 0, sent: 40, delivered: 35, bounced: 3, complained: 0, failed: 0, skipped: 2, today: 12 }
+    };
+    const html = renderToStaticMarkup(<CampaignSendingPanel campaign={paused} canDecide onChange={() => {}} />);
+    expect(html).toContain('3 of 40 emails bounced');
+    expect(html).toContain('Resume');
+    expect(html).toContain('Cancel campaign');
+    expect(html).toContain('30 contacts still in the sequence');
+    expect(html).not.toContain('Start sending');
+  });
+
+  it('describes the sending days in order', () => {
+    expect(describeSchedule({ sendDays: [5, 1, 3], sendWindowStart: '08:00', sendWindowEnd: '12:00', timezone: 'Europe/Paris' })).toBe(
+      'Mon, Wed, Fri · 08:00–12:00 (Europe/Paris)'
+    );
   });
 });

@@ -27,6 +27,7 @@ import { locationRouter } from './routes/location.routes.js';
 import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
 import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
+import { sesWebhookRouter } from './routes/ses-webhook.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
@@ -69,6 +70,7 @@ export function createApp(): Express {
   // Dedicated Webhook routes (provider-specific routes with dedicated raw-body parsing)
   app.use('/api/v1/webhooks/meta/whatsapp', metaWhatsAppWebhookRouter);
   app.use('/api/v1/webhooks/resend/email', resendEmailWebhookRouter);
+  app.use('/api/v1/webhooks/ses', sesWebhookRouter);
   app.use('/api/v1/webhooks/meta/leads', metaLeadAdsWebhookRouter);
   app.use('/api/v1/webhooks/tiktok/leads', tiktokLeadGenWebhookRouter);
 
