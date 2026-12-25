@@ -232,12 +232,12 @@ describe('Email campaign clicks and replies (M10 step D)', () => {
       reply(msgB.toEmail, `<${msgB.id}@${DOMAIN}>`, ['Auto-Submitted: auto-replied'], 'I am away until Monday.'),
       { ownDomain: DOMAIN, now: at(now, 2 * 3600_000) }
     );
-    expect(auto).toEqual({ matched: true, created: true, stopped: false });
+    expect(auto).toEqual({ matched: true, created: true, stopped: false, optedOut: false });
 
     // a replies by header; the same email read again is not stored twice.
     const real = reply(msgA.toEmail, `<${msgA.id}@${DOMAIN}>`);
-    expect(await recordCampaignReply(real, { ownDomain: DOMAIN, now: at(now, 2 * 3600_000) })).toEqual({ matched: true, created: true, stopped: true });
-    expect(await recordCampaignReply(real, { ownDomain: DOMAIN, now: at(now, 2 * 3600_000) })).toEqual({ matched: true, created: false, stopped: false });
+    expect(await recordCampaignReply(real, { ownDomain: DOMAIN, now: at(now, 2 * 3600_000) })).toEqual({ matched: true, created: true, stopped: true, optedOut: false });
+    expect(await recordCampaignReply(real, { ownDomain: DOMAIN, now: at(now, 2 * 3600_000) })).toEqual({ matched: true, created: false, stopped: false, optedOut: false });
 
     const replies = await prisma.emailCampaignReply.findMany({ where: { campaignId: id }, orderBy: { isAutoReply: 'asc' } });
     expect(replies).toHaveLength(2);
@@ -276,7 +276,7 @@ describe('Email campaign clicks and replies (M10 step D)', () => {
       ),
       { ownDomain: DOMAIN, now: at(WED_0930, DAY) }
     );
-    expect(res).toEqual({ matched: true, created: true, stopped: true });
+    expect(res).toEqual({ matched: true, created: true, stopped: true, optedOut: false });
     expect((await prisma.emailCampaignReply.findFirstOrThrow({ where: { campaignId: id } })).matchedBy).toBe('HEADER');
   });
 

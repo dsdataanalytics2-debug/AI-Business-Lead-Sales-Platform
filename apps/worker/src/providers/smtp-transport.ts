@@ -38,6 +38,8 @@ export function createNodemailerTransport(settings: SmtpTransportSettings): Smtp
         subject: message.subject,
         text: message.text,
         messageId: message.messageId,
+        inReplyTo: message.inReplyTo,
+        references: message.references,
         headers: { ...message.headers }
       });
       return { messageId: info.messageId, accepted: info.accepted, rejected: info.rejected, response: info.response };

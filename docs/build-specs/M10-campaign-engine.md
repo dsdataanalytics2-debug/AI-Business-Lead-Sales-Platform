@@ -12,7 +12,7 @@ allowed country and caps. Sending is through AWS SES (SMTP); replies come to a H
 | B | Campaign builder: campaign, 1–3 email steps (first email + up to 2 follow-ups), recipients, template variables, per-recipient preview, eligibility check, approval | done |
 | C | Sending engine: BullMQ scheduler, warm-up and daily caps, send window, pause/resume/stop, auto-pause on bounces, SES events over SNS | done |
 | D | Tracking: signed click links, reply detection over IMAP (Message-ID match), stop follow-ups on reply/unsubscribe/bounce | done |
-| E | Reply inbox, AI reply drafts, approve-to-send | planned |
+| E | Reply inbox, AI reply drafts, approve-to-send | done |
 | F | Campaign report: sent, bounced, clicked, replied, unsubscribed, per-contact timeline, CSV | planned |
 
 ## Data model (step B)
@@ -134,3 +134,43 @@ domain that appears in our Message-IDs.
 **Web.** Builder section 1 has *Count link clicks*. Section 5 shows "Clicked a link" and "Replied"
 (contacts); the contact list shows clicks per contact and a "Replied" filter. Reading and answering
 replies is step E.
+
+## Step E — reply inbox and answers
+
+Migration `20261225200000_email_campaign_answers`: replies get `classification`, `reference_ids`, `status`
+(`OPEN`, `ANSWERED`, `CLOSED`) and `closed_at`; new table `email_campaign_answers` (one answer per reply:
+`DRAFT → APPROVED → SENDING → SENT` or `FAILED`).
+
+**Reading a reply.** Before anything is judged, the quoted email, our footer and lines of the email we sent
+are removed (our footer itself talks about stopping emails). The topic comes from the existing rule-based
+classifier. Automatic answers are stored as `CLOSED` without a topic.
+
+**"Stop writing to me".** Requests to stop are recognised in English, German, French, Spanish, Italian, Dutch
+and Bangla. The sender address and the address we wrote to go on the SuppressionList (EMAIL, `OPT_OUT`)
+in the same transaction that stores the reply; the contact becomes `UNSUBSCRIBED`. Other wording or other
+languages are not recognised: a person has to read those replies and add the suppression.
+
+**Drafts.** `POST /api/v1/campaign-replies/:id/draft` asks the organization's configured AI (Gemini) on
+request, never automatically. The AI gets: our company name, the contact's company, category and city, the
+product name, description, selling price and minimum order (never the cost price), the active demo link, the
+email we sent and the reply. Email addresses and phone numbers are removed first. The reply is fenced as
+untrusted text. The approver sees warnings for facts the AI did not have, unknown links, amounts that are not
+in the product record, and unfilled brackets. When AI is off or fails, a frame with
+`[Write your answer here]` is offered; it cannot be approved unchanged.
+
+**Approval (rule 2.1.7).** The approver sends back the exact subject and text they read; that text is stored
+and sent. Until the worker picks it up it can be withdrawn. A suppressed contact gives 409
+`SUPPRESSED_CONTACT` for drafting and approving, and suppression is checked again when sending.
+
+**Sending.** The worker sends approved answers at each scheduler tick (`CAMPAIGN_SENDING_ENABLED=true`), at
+most 10 per tick, with `In-Reply-To` / `References`, the footer and the unsubscribe link. The campaign's send
+window and warm-up pacing do not apply (the person wrote to us); `SMTP_DAILY_LIMIT` does. Temporary errors are
+retried up to 5 times, a used-up daily limit for 48 hours. A send that may have gone out is never repeated:
+it becomes `FAILED` for a person to check. A bounce puts the reply back to `OPEN`.
+
+| Route (`/api/v1/campaign-replies`) | Permission |
+|---|---|
+| `GET /`, `GET /:id`, `POST /:id/draft`, `PUT /:id/answer`, `POST /:id/answer/withdraw`, `/close`, `/reopen` | campaigns:manage |
+| `POST /:id/answer/approve` | campaigns:manage + outreach:send |
+
+**Web.** Campaigns → Replies: To answer / Answered / Closed, the conversation, the draft and the approval.

@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Megaphone, Mail, FileText } from 'lucide-react';
+import { Megaphone, Mail, FileText, Inbox } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { EmailCampaignList } from '@/components/campaigns/email-campaign-list';
+import { CampaignRepliesInbox } from '@/components/campaigns/campaign-replies-inbox';
 import { DraftBatchesPanel } from '@/components/campaigns/draft-batches-panel';
 
-type CampaignsTab = 'email' | 'drafts';
+type CampaignsTab = 'email' | 'replies' | 'drafts';
 
 const tabs: { key: CampaignsTab; label: string; icon: React.ElementType }[] = [
   { key: 'email', label: 'Email campaigns', icon: Mail },
+  { key: 'replies', label: 'Replies', icon: Inbox },
   { key: 'drafts', label: 'AI draft batches', icon: FileText }
 ];
 
@@ -50,7 +52,9 @@ export default function CampaignsPage() {
           })}
         </div>
 
-        {tab === 'email' ? <EmailCampaignList /> : <DraftBatchesPanel />}
+        {tab === 'email' && <EmailCampaignList />}
+        {tab === 'replies' && <CampaignRepliesInbox />}
+        {tab === 'drafts' && <DraftBatchesPanel />}
       </div>
     </AppShell>
   );

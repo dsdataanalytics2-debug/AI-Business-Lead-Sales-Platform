@@ -22,12 +22,13 @@ import {
 import { startSmtpBouncePoller } from './workers/smtp-bounce-poller.js';
 import {
   createCampaignEnqueue,
+  createCampaignTick,
   createCampaignSendQueue,
   createCampaignSendWorker,
   resolveCampaignEmailProvider,
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
-import { CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret } from '@leadmate/core';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret } from '@leadmate/core';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
 
@@ -97,10 +98,11 @@ async function startWorker() {
       (workerEnv.OUTREACH_EMAIL_PROVIDER === 'smtp' ? workerEnv.SMTP_FROM_EMAIL : undefined) ??
       (workerEnv.OUTREACH_EMAIL_PROVIDER === 'resend' ? workerEnv.RESEND_FROM_EMAIL : undefined) ??
       'mock-sender@leadmate.local';
+    const emailProvider = resolveCampaignEmailProvider();
     campaignSendQueue = createCampaignSendQueue();
     campaignSendWorker = createCampaignSendWorker({
       sender: new CampaignMessageSender({
-        provider: resolveCampaignEmailProvider(),
+        provider: emailProvider,
         ...(workerEnv.PUBLIC_API_URL && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
           ? {
               linkTracking: {
@@ -113,11 +115,14 @@ async function startWorker() {
       ratePerSecond: workerEnv.CAMPAIGN_SEND_RATE_PER_SECOND
     });
     stopCampaignScheduler = startCampaignSchedulerLoop({
-      scheduler: new CampaignScheduler({
-        fromEmail,
-        mailboxDailyLimit: workerEnv.SMTP_DAILY_LIMIT,
-        enqueue: createCampaignEnqueue(campaignSendQueue)
-      }),
+      scheduler: createCampaignTick(
+        new CampaignAnswerSender({ provider: emailProvider }),
+        new CampaignScheduler({
+          fromEmail,
+          mailboxDailyLimit: workerEnv.SMTP_DAILY_LIMIT,
+          enqueue: createCampaignEnqueue(campaignSendQueue)
+        })
+      ),
       redis: createRedisConnection({ name: 'campaign-scheduler' }),
       lockKey: `${REDIS_PREFIX}:campaign-scheduler:lock`,
       intervalMs: workerEnv.CAMPAIGN_SCHEDULER_INTERVAL_MS

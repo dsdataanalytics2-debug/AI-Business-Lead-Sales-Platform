@@ -39,6 +39,8 @@ export interface BounceProcessingSummary {
   campaignReplies: number;
   /** Contacts whose follow-ups stopped because they replied. */
   repliesStoppedFollowUps: number;
+  /** People who asked in a reply to receive no more email (step E). */
+  replyOptOuts: number;
 }
 
 /** True for statuses that mean the address itself is bad. */
@@ -59,7 +61,8 @@ export async function processBounceSources(
     suppressed: 0,
     campaignBounces: 0,
     campaignReplies: 0,
-    repliesStoppedFollowUps: 0
+    repliesStoppedFollowUps: 0,
+    replyOptOuts: 0
   };
 
   for await (const source of sources) {
@@ -68,9 +71,15 @@ export async function processBounceSources(
     if (!bounce) {
       // Not a bounce: it may be a reply to a campaign email.
       if (deps.recordReplies !== false) {
-        const reply = await recordCampaignReply(parseMailMessage(source), { ownDomain: deps.ownDomain }, prisma);
-        if (reply.created) summary.campaignReplies++;
-        if (reply.stopped) summary.repliesStoppedFollowUps++;
+        // One unreadable message must not block the others (the mailbox is read again next time).
+        try {
+          const reply = await recordCampaignReply(parseMailMessage(source), { ownDomain: deps.ownDomain }, prisma);
+          if (reply.created) summary.campaignReplies++;
+          if (reply.stopped) summary.repliesStoppedFollowUps++;
+          if (reply.optedOut) summary.replyOptOuts++;
+        } catch (err) {
+          logger.error({ error: (err as Error).message }, 'A mailbox message could not be recorded as a reply');
+        }
       }
       continue;
     }

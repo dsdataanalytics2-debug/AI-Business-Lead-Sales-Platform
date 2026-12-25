@@ -64,7 +64,8 @@ describe('SMTP bounce poller', () => {
       suppressed: 1,
       campaignBounces: 0,
       campaignReplies: 0,
-      repliesStoppedFollowUps: 0
+      repliesStoppedFollowUps: 0,
+      replyOptOuts: 0
     });
     expect(f.events[0]).toMatchObject({ providerName: 'SMTP_EMAIL', providerMessageId: `<${DELIVERY}@acme.example>`, eventType: 'FAILED' });
     expect(f.suppressions).toEqual([
@@ -94,7 +95,8 @@ describe('SMTP bounce poller', () => {
           lookups.push(where.id);
           return null;
         }
-      }
+      },
+      emailCampaignAnswer: { findUnique: async () => null }
     };
     const summary = await processBounceSources([bounceSource('5.1.1')], {
       ownDomain: 'acme.example',
@@ -109,11 +111,11 @@ describe('SMTP bounce poller', () => {
     const MSG = '3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b';
     const lookups: any[] = [];
     const stored: any[] = [];
-    const prisma = {
+    const prisma: any = {
       emailCampaignMessage: {
         findFirst: async ({ where }: any) => {
           lookups.push(where);
-          return { id: MSG, organizationId: 'org-1', campaignId: 'c-1', recipientId: 'r-1' };
+          return { id: MSG, organizationId: 'org-1', campaignId: 'c-1', recipientId: 'r-1', toEmail: 'owner@cafe.example', body: 'Hello' };
         },
         updateMany: async () => ({ count: 1 })
       },
@@ -124,7 +126,7 @@ describe('SMTP bounce poller', () => {
           return { count: 1 };
         }
       },
-      $transaction: async (ops: any[]) => Promise.all(ops)
+      $transaction: async (fn: any): Promise<any> => fn(prisma)
     };
     const reply = [
       'From: Owner <owner@cafe.example>',
@@ -157,5 +159,20 @@ describe('SMTP bounce poller', () => {
       recordReplies: false
     });
     expect(off.campaignReplies).toBe(0);
+
+    // One message that cannot be stored does not stop the others.
+    let first = true;
+    const flaky = {
+      ...prisma,
+      $transaction: async (fn: any) => {
+        if (first) {
+          first = false;
+          throw new Error('bad text');
+        }
+        return fn(prisma);
+      }
+    };
+    const both = await processBounceSources([reply, reply], { ownDomain: 'acme.example', prisma: flaky, processor: {} as any });
+    expect(both).toMatchObject({ scanned: 2, campaignReplies: 1 });
   });
 });

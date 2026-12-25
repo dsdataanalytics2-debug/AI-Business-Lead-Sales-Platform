@@ -15,6 +15,7 @@ import type { Redis } from 'ioredis';
 import { OutreachChannel } from '@leadmate/shared';
 import {
   CampaignMessageSender,
+  type CampaignAnswerSender,
   CampaignScheduler,
   createDefaultOutreachDeliveryProviderRegistry,
   type CampaignSendResult,
@@ -85,6 +86,27 @@ export function createCampaignSendWorker(options: {
   });
   worker.on('error', (err) => logger.error({ error: err.message }, 'Campaign send worker error'));
   return worker;
+}
+
+/**
+ * One tick: first the answers people approved (step E), then the campaign
+ * schedule. A problem with the answers never stops the campaigns.
+ */
+export function createCampaignTick(
+  answers: Pick<CampaignAnswerSender, 'tick'>,
+  scheduler: Pick<CampaignScheduler, 'tick'>
+): Pick<CampaignScheduler, 'tick'> {
+  return {
+    async tick() {
+      try {
+        const done = await answers.tick();
+        if (done.sent || done.failed || done.retry) logger.info(done, 'Approved answers processed');
+      } catch (err) {
+        logger.error({ error: (err as Error).message }, 'Sending approved answers failed');
+      }
+      return scheduler.tick();
+    }
+  };
 }
 
 /** Runs the scheduler on an interval; one process at a time (Redis lock). Returns a stop function. */

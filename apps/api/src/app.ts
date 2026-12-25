@@ -29,6 +29,7 @@ import { aiRouter } from './routes/ai.routes.js';
 import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
 import { sesWebhookRouter } from './routes/ses-webhook.routes.js';
 import { campaignClickRouter } from './routes/campaign-click.routes.js';
+import { campaignReplyRouter } from './routes/campaign-reply.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
@@ -96,6 +97,7 @@ export function createApp(): Express {
   app.use('/api/v1/demo-library', demoLibraryRouter);
   app.use('/api/v1/campaigns', campaignRouter);
   app.use('/api/v1/email-campaigns', emailCampaignRouter);
+  app.use('/api/v1/campaign-replies', campaignReplyRouter);
   app.use('/api/v1/settings/data-sources', datasourceSettingsRouter);
   app.use('/api/v1/settings/ai-models', aiSettingsRouter);
   app.use('/api/v1/locations', locationRouter);

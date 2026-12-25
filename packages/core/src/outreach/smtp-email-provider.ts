@@ -30,6 +30,8 @@ export interface SmtpMessage {
   readonly subject: string;
   readonly text: string;
   readonly messageId: string;
+  readonly inReplyTo?: string;
+  readonly references?: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
@@ -116,6 +118,18 @@ function headerSafe(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
+const MESSAGE_ID_HEADER_RE = /^<[^<>\s]{1,400}>$/;
+
+/** Thread headers from ids that came in an outside email: only well-formed ids are used. */
+export function threadHeaders(input: Pick<EmailOutreachProviderSendInput, 'inReplyTo' | 'references'>): {
+  inReplyTo?: string;
+  references?: string;
+} {
+  if (!input.inReplyTo || !MESSAGE_ID_HEADER_RE.test(input.inReplyTo)) return {};
+  const references = Array.from(new Set(input.references ?? [])).filter((r) => MESSAGE_ID_HEADER_RE.test(r)).slice(-20);
+  return { inReplyTo: input.inReplyTo, references: (references.length ? references : [input.inReplyTo]).join(' ') };
+}
+
 export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
   public readonly name = SMTP_EMAIL_PROVIDER_NAME;
   public readonly channel = OutreachChannel.EMAIL;
@@ -159,6 +173,7 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       subject: headerSafe(input.subject && input.subject.trim() ? input.subject : 'Hello'),
       text: `${input.body.trimEnd()}\n${footer}\n`,
       messageId: `<${input.deliveryId}@${fromDomain}>`,
+      ...threadHeaders(input),
       headers: {
         'List-Unsubscribe': `<${unsubscribeUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

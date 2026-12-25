@@ -9,6 +9,7 @@ import {
   OutreachDeliveryProviderError,
   OutreachProviderErrorCode
 } from './errors.js';
+import { threadHeaders } from './smtp-email-provider.js';
 
 export const RESEND_EMAIL_PROVIDER_NAME = 'RESEND_EMAIL';
 export const DEFAULT_RESEND_API_BASE_URL = 'https://api.resend.com';
@@ -119,13 +120,15 @@ export class ResendEmailDeliveryProvider implements OutreachDeliveryProvider {
       ? `${this.config.fromName.trim()} <${this.config.fromEmail.trim()}>`
       : this.config.fromEmail.trim();
 
+    const thread = threadHeaders(emailInput);
     const requestPayload = {
       from: formattedFrom,
       to: [input.recipientNormalized.trim()],
       subject: emailInput.subject && emailInput.subject.trim().length > 0
         ? emailInput.subject
         : 'No Subject',
-      text: emailInput.body
+      text: emailInput.body,
+      ...(thread.inReplyTo ? { headers: { 'In-Reply-To': thread.inReplyTo, References: thread.references } } : {})
     };
 
     let response: Response;

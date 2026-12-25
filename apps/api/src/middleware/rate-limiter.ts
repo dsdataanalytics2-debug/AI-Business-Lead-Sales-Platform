@@ -266,6 +266,14 @@ export async function campaignClickRateLimiter(req: Request, res: Response, next
 }
 
 /**
+ * AI answers to campaign replies: 20 requests/min per tenant.
+ */
+export async function campaignReplyDraftRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-reply-draft', key, 20, 60, 'Too many AI drafts at once. Please try again in a minute.', req, res, next);
+}
+
+/**
  * Public SES (SNS) webhook: 600 requests/min per IP; each request is also signature-checked.
  */
 export async function sesWebhookRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {

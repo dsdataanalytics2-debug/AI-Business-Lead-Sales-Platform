@@ -8,3 +8,6 @@ export * from './campaign-scheduler.js';
 export * from './campaign-sender.js';
 export * from './campaign-links.js';
 export * from './campaign-replies.js';
+export * from './campaign-reply-text.js';
+export * from './campaign-reply-draft.js';
+export * from './campaign-answers.js';

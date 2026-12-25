@@ -9,12 +9,17 @@
  *    the id Amazon SES put on the email instead (stored when it was sent).
  * 2. SENDER: the reply comes from an address we emailed in the last 30 days
  *    (some mail programs drop the reply headers).
+ *
+ * Step E: each reply gets a rule-based topic, and a person who asks us to stop
+ * is put on the SuppressionList at once, without waiting for anyone to read it.
  */
 import { createHash } from 'node:crypto';
 import defaultPrisma, { type PrismaClient } from '@leadmate/db';
-import { stripQuotedReply, type ParsedMailMessage } from '../outreach/mail-message-parser.js';
+import type { ParsedMailMessage } from '../outreach/mail-message-parser.js';
 import { SES_MESSAGE_ID_RE } from '../outreach/smtp-email-provider.js';
 import { campaignMessageIdFromHeader } from './campaign-events.js';
+import { suppressEmailAddress } from './campaign-data.js';
+import { classifyCampaignReply, ownReplyText } from './campaign-reply-text.js';
 
 const SENDER_MATCH_DAYS = 30;
 const LEFT_MAILBOX = ['SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED'];
@@ -26,7 +31,14 @@ export interface CampaignReplyResult {
   readonly created: boolean;
   /** True when the follow-ups for the contact were stopped by this reply. */
   readonly stopped: boolean;
+  /** True when the person asked us to stop and the address was suppressed. */
+  readonly optedOut: boolean;
 }
+
+const messageSelect = { id: true, organizationId: true, campaignId: true, recipientId: true, toEmail: true, body: true } as const;
+
+/** PostgreSQL text cannot hold NUL; other control characters are noise. */
+const clean = (value: string) => value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
 /** Our message ids among In-Reply-To and References (only ids on our sending domain). */
 export function referencedCampaignMessageIds(mail: Pick<ParsedMailMessage, 'inReplyTo' | 'references'>, ownDomain: string): string[] {
@@ -68,7 +80,7 @@ export async function recordCampaignReply(
   options: { ownDomain: string; now?: Date },
   prisma: PrismaClient = defaultPrisma
 ): Promise<CampaignReplyResult> {
-  const none: CampaignReplyResult = { matched: false, created: false, stopped: false };
+  const none: CampaignReplyResult = { matched: false, created: false, stopped: false, optedOut: false };
   const ownDomain = options.ownDomain.trim().toLowerCase();
   const from = mail.fromEmail;
   if (!from || !ownDomain || from.endsWith(`@${ownDomain}`)) return none;
@@ -84,9 +96,17 @@ export async function recordCampaignReply(
           status: { in: LEFT_MAILBOX }
         },
         orderBy: { sentAt: 'desc' },
-        select: { id: true, organizationId: true, campaignId: true, recipientId: true }
+        select: messageSelect
       })
     : null;
+  if (!message && (ids.length || sesIds.length)) {
+    // They wrote back to an answer of ours (step E): same contact, same campaign email.
+    const answer = await prisma.emailCampaignAnswer.findFirst({
+      where: { OR: [{ id: { in: ids } }, { providerMessageId: { in: sesIds } }], sentAt: { not: null } },
+      select: { reply: { select: { message: { select: messageSelect } } } }
+    });
+    message = answer?.reply.message ?? null;
+  }
   if (!message) {
     matchedBy = 'SENDER';
     message = await prisma.emailCampaignMessage.findFirst({
@@ -96,47 +116,82 @@ export async function recordCampaignReply(
         sentAt: { gte: new Date(now.getTime() - SENDER_MATCH_DAYS * 24 * 3600 * 1000) }
       },
       orderBy: { sentAt: 'desc' },
-      select: { id: true, organizationId: true, campaignId: true, recipientId: true }
+      select: messageSelect
     });
   }
   if (!message) return none;
 
+  const target = message;
   const receivedAt = mail.date && mail.date.getTime() <= now.getTime() ? mail.date : now;
-  const created = await prisma.emailCampaignReply.createMany({
-    data: [
-      {
-        organizationId: message.organizationId,
-        campaignId: message.campaignId,
-        recipientId: message.recipientId,
-        messageId: message.id,
-        mailMessageId: (mail.messageId ?? fallbackMessageId(mail)).slice(0, 500),
-        fromEmail: from,
-        subject: mail.subject,
-        bodyText: (stripQuotedReply(mail.text) || mail.text).slice(0, 20_000) || null,
-        isAutoReply: mail.isAutoReply,
-        matchedBy,
-        receivedAt
-      }
-    ],
-    skipDuplicates: true
-  });
-  if (created.count === 0) return { matched: true, created: false, stopped: false };
-  if (mail.isAutoReply) return { matched: true, created: true, stopped: false };
+  const text = clean(mail.text);
+  const own = ownReplyText(text, target.body);
+  const classification = mail.isAutoReply ? null : classifyCampaignReply(own);
+  const optedOut = classification === 'UNSUBSCRIBE';
+  const org = target.organizationId;
+  const mine = { id: target.recipientId, organizationId: org };
 
-  const [, recipient] = await prisma.$transaction([
-    prisma.emailCampaignMessage.updateMany({
-      where: { id: message.id, organizationId: message.organizationId, repliedAt: null },
+  // All or nothing: a reply that is stored has also stopped the follow-ups.
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.emailCampaignReply.createMany({
+      data: [
+        {
+          organizationId: org,
+          campaignId: target.campaignId,
+          recipientId: target.recipientId,
+          messageId: target.id,
+          mailMessageId: clean(mail.messageId ?? fallbackMessageId(mail)).slice(0, 500),
+          fromEmail: from,
+          subject: mail.subject ? clean(mail.subject) : null,
+          bodyText: (own || text).slice(0, 20_000) || null,
+          isAutoReply: mail.isAutoReply,
+          matchedBy,
+          classification,
+          referenceIds: Array.from(new Set([...mail.references, ...mail.inReplyTo])).filter((r) => r.length <= 400).slice(-20),
+          // Nothing to answer: automatic mail, or a person who wants no more email.
+          ...(mail.isAutoReply || optedOut ? { status: 'CLOSED', closedAt: now } : {}),
+          receivedAt
+        }
+      ],
+      skipDuplicates: true
+    });
+    if (created.count === 0) return { matched: true, created: false, stopped: false, optedOut: false };
+    if (mail.isAutoReply) return { matched: true, created: true, stopped: false, optedOut: false };
+
+    await tx.emailCampaignMessage.updateMany({
+      where: { id: target.id, organizationId: org, repliedAt: null },
       data: { repliedAt: receivedAt }
-    }),
-    prisma.emailCampaignRecipient.updateMany({
-      where: { id: message.recipientId, organizationId: message.organizationId, status: { notIn: KEEP_STATUS } },
-      data: { status: 'REPLIED', repliedAt: receivedAt, nextSendAt: null, finishedAt: now }
-    }),
+    });
+    await tx.emailCampaignRecipient.updateMany({ where: { ...mine, repliedAt: null }, data: { repliedAt: receivedAt } });
+    const recipient = await tx.emailCampaignRecipient.updateMany({
+      where: { ...mine, status: { notIn: optedOut ? KEEP_STATUS.filter((k) => k !== 'REPLIED') : KEEP_STATUS } },
+      data: { status: optedOut ? 'UNSUBSCRIBED' : 'REPLIED', nextSendAt: null, finishedAt: now }
+    });
     // Follow-ups already queued for this contact are dropped.
-    prisma.emailCampaignMessage.updateMany({
-      where: { recipientId: message.recipientId, organizationId: message.organizationId, status: { in: ['QUEUED', 'RETRY'] } },
+    await tx.emailCampaignMessage.updateMany({
+      where: { recipientId: target.recipientId, organizationId: org, status: { in: ['QUEUED', 'RETRY'] } },
       data: { status: 'SKIPPED', errorCode: 'REPLIED', safeError: 'The contact replied', retryAt: null }
-    })
-  ]);
-  return { matched: true, created: true, stopped: recipient.count > 0 };
+    });
+    if (optedOut) {
+      for (const email of new Set([from, target.toEmail.toLowerCase()])) {
+        await suppressEmailAddress(tx, {
+          organizationId: org,
+          email,
+          reason: 'OPT_OUT',
+          sourceNote: 'Asked in a reply to receive no more emails',
+          addedBy: 'campaign-reply'
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          organizationId: org,
+          userId: null,
+          action: 'campaign_reply.opt_out',
+          entityType: 'EmailCampaignRecipient',
+          entityId: target.recipientId,
+          after: { campaignId: target.campaignId, matchedBy }
+        }
+      });
+    }
+    return { matched: true, created: true, stopped: recipient.count > 0, optedOut };
+  });
 }

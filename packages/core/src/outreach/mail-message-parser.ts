@@ -183,17 +183,27 @@ export function parseMailMessage(rawSource: string): ParsedMailMessage {
   };
 }
 
-/** Removes the quoted earlier email ("On ... wrote:" and "> " lines) from a reply. */
+const QUOTE_INTRO = /^(On|Am|Le|El|Il|Op)\s.+\b(wrote|schrieb|a écrit|escribió|ha scritto|schreef).*:\s*$/i;
+const HEADER_FROM = /^\*?(From|Von|De|Da|Van)\s?:\*?\s/i;
+const HEADER_NEXT =
+  /^\*?(Sent|Date|To|Subject|Gesendet|Datum|An|Betreff|Envoyé|À|Objet|Enviado|Fecha|Para|Asunto|Inviato|Data|A|Oggetto|Verzonden|Aan|Onderwerp)\s?:/i;
+
+/** Removes the quoted earlier email ("On ... wrote:", "> " lines, forwarded headers) from a reply. */
 export function stripQuotedReply(text: string): string {
   const lines = text.split('\n');
   const out: string[] = [];
-  for (const line of lines) {
-    if (/^\s*>/.test(line)) break;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const next = (lines[i + 1] ?? '').trim();
+    if (line.startsWith('>')) break;
     // 'On <date>, <name> wrote:' and 'Am <date> schrieb <name>:' (the name may come after the verb)
-    if (/^(On|Am|Le|El|Il|Op)\s.+\b(wrote|schrieb|a écrit|escribió|ha scritto|schreef).*:\s*$/i.test(line.trim())) break;
-    if (/^-{2,}\s*(Original Message|Ursprüngliche Nachricht|Message d'origine)/i.test(line.trim())) break;
-    if (/^From:\s/i.test(line.trim()) && out.length > 0) break;
-    out.push(line);
+    if (QUOTE_INTRO.test(line)) break;
+    // The same line wrapped onto two lines by the mail program.
+    if (/\d/.test(line) && !QUOTE_INTRO.test(next) && QUOTE_INTRO.test(`${line} ${next}`)) break;
+    if (/^-{2,}\s*(Original Message|Ursprüngliche Nachricht|Message d'origine|Mensaje original|Messaggio originale|Oorspronkelijk bericht)/i.test(line)) break;
+    if (/^_{10,}$/.test(line)) break;
+    if (HEADER_FROM.test(line) && lines.slice(i + 1, i + 4).some((l) => HEADER_NEXT.test(l.trim()))) break;
+    out.push(lines[i]);
   }
   return out.join('\n').trim();
 }

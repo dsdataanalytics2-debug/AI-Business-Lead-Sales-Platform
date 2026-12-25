@@ -49,6 +49,9 @@ export interface EmailOutreachProviderSendInput extends BaseOutreachProviderSend
   readonly body: string;
   readonly subject?: string | null;
   readonly content?: never;
+  /** Message-ID ("<id@host>") this email answers, so it stays in the customer's thread. */
+  readonly inReplyTo?: string;
+  readonly references?: readonly string[];
 }
 
 /**

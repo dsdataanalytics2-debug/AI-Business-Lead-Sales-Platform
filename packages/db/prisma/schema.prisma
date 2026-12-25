@@ -285,6 +285,7 @@ model Organization {
   emailCampaignMessages   EmailCampaignMessage[]
   emailCampaignLinks      EmailCampaignLink[]
   emailCampaignReplies    EmailCampaignReply[]
+  emailCampaignAnswers    EmailCampaignAnswer[]
 
   @@map("organizations")
 
@@ -320,6 +321,8 @@ model User {
   createdDemoLibraryItems    DemoLibraryItem[]     @relation("DemoLibraryItemCreatedBy")
   createdEmailCampaigns      EmailCampaign[]       @relation("EmailCampaignCreatedBy")
   approvedEmailCampaigns     EmailCampaign[]       @relation("EmailCampaignApprovedBy")
+  emailCampaignAnswersCreated  EmailCampaignAnswer[] @relation("EmailCampaignAnswerCreatedBy")
+  emailCampaignAnswersApproved EmailCampaignAnswer[] @relation("EmailCampaignAnswerApprovedBy")
   createdSalesMissions       SalesMission[]        @relation("SalesMissionCreatedBy")
   approvedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftApprovedBy")
   rejectedOutreachDrafts     OutreachDraft[]       @relation("OutreachDraftRejectedBy")
@@ -1387,6 +1390,13 @@ model EmailCampaignReply {
   isAutoReply    Boolean   @default(false) @map("is_auto_reply")
   /// HEADER (In-Reply-To/References) or SENDER (same address, recent email).
   matchedBy      String    @map("matched_by")
+  /// What the reply is about (rule-based), e.g. INTERESTED, PRICE_REQUEST, UNSUBSCRIBE. Null for automatic answers.
+  classification String?
+  /// References + In-Reply-To of the reply, so our answer stays in the same thread.
+  referenceIds   String[]  @default([]) @map("reference_ids")
+  /// OPEN (needs a person), ANSWERED, CLOSED
+  status         String    @default("OPEN")
+  closedAt       DateTime? @map("closed_at")
   receivedAt     DateTime  @map("received_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
@@ -1394,9 +1404,55 @@ model EmailCampaignReply {
   campaign     EmailCampaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
   recipient    EmailCampaignRecipient @relation(fields: [recipientId, organizationId], references: [id, organizationId], onDelete: Cascade)
   message      EmailCampaignMessage?  @relation(fields: [messageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  answer       EmailCampaignAnswer?
 
   @@unique([organizationId, mailMessageId])
+  @@unique([id, organizationId])
   @@index([campaignId, receivedAt])
   @@index([recipientId])
+  @@index([organizationId, status, receivedAt])
   @@map("email_campaign_replies")
+}
+
+/// Our answer to one reply. AI or a person writes it; it is sent only after a person approves the exact text.
+model EmailCampaignAnswer {
+  id                String    @id @default(uuid())
+  organizationId    String    @map("organization_id")
+  replyId           String    @map("reply_id")
+  /// DRAFT, APPROVED (waiting for the worker), SENDING, SENT, FAILED
+  status            String    @default("DRAFT")
+  /// AI, TEMPLATE (AI off or failed) or PERSON
+  source            String
+  model             String?
+  subject           String
+  body              String
+  /// Points the approver should check (facts the AI did not have, unknown links or prices).
+  warnings          String[]  @default([])
+  toEmail           String    @map("to_email")
+  createdByUserId   String?   @map("created_by_user_id")
+  approvedByUserId  String?   @map("approved_by_user_id")
+  approvedAt        DateTime? @map("approved_at")
+  providerName      String?   @map("provider_name")
+  providerMessageId String?   @map("provider_message_id")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  retryAt           DateTime? @map("retry_at")
+  errorCode         String?   @map("error_code")
+  safeError         String?   @map("safe_error")
+  sendingAt         DateTime? @map("sending_at")
+  sentAt            DateTime? @map("sent_at")
+  deliveredAt       DateTime? @map("delivered_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reply          EmailCampaignReply @relation(fields: [replyId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdByUser  User?              @relation("EmailCampaignAnswerCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  approvedByUser User?              @relation("EmailCampaignAnswerApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([replyId])
+  @@unique([replyId, organizationId])
+  @@index([status, retryAt])
+  @@index([organizationId, status])
+  @@index([providerMessageId])
+  @@map("email_campaign_answers")
 }

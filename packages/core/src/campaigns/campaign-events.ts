@@ -59,6 +59,63 @@ export async function checkCampaignHealth(
   return pauseEmailCampaign(prisma, { campaignId, organizationId, reason });
 }
 
+/** The same events for an answer to a reply (step E). A failed answer puts the reply back on the to-do list. */
+async function applyAnswerEmailEvent(event: CampaignEmailEvent, prisma: PrismaClient): Promise<CampaignEmailEventResult> {
+  const answer = await prisma.emailCampaignAnswer.findUnique({
+    where: { id: event.messageId.toLowerCase() },
+    select: { id: true, organizationId: true, replyId: true, toEmail: true, reply: { select: { recipientId: true } } }
+  });
+  if (!answer) return { matched: false, changed: false, campaignPaused: false };
+  const at = event.occurredAt ?? new Date();
+  const changed = await prisma.$transaction(async (tx) => {
+    if (event.type === 'DELIVERY') {
+      const delivered = await tx.emailCampaignAnswer.updateMany({
+        where: { id: answer.id, status: 'SENT', deliveredAt: null },
+        data: { deliveredAt: at }
+      });
+      return delivered.count > 0;
+    }
+    if (event.type === 'COMPLAINT') {
+      const marked = await tx.emailCampaignRecipient.updateMany({
+        where: { id: answer.reply.recipientId, organizationId: answer.organizationId, status: { notIn: ['COMPLAINED', 'UNSUBSCRIBED'] } },
+        data: { status: 'COMPLAINED', nextSendAt: null, finishedAt: at }
+      });
+      const added = await suppressEmailAddress(tx, {
+        organizationId: answer.organizationId,
+        email: answer.toEmail,
+        reason: 'COMPLAINT',
+        sourceNote: 'Recipient marked our answer as spam',
+        addedBy: `campaign-${event.source}`.slice(0, 60)
+      });
+      return added || marked.count > 0;
+    }
+    const failed = await tx.emailCampaignAnswer.updateMany({
+      where: { id: answer.id, status: { in: ['SENDING', 'SENT'] } },
+      data: {
+        status: 'FAILED',
+        errorCode: event.type,
+        safeError: `The answer was not delivered${event.detail ? ` (${event.detail.slice(0, 200)})` : ''}`
+      }
+    });
+    if (failed.count === 0) return false;
+    await tx.emailCampaignReply.updateMany({
+      where: { id: answer.replyId, organizationId: answer.organizationId },
+      data: { status: 'OPEN', closedAt: null }
+    });
+    if (event.type === 'BOUNCE' && event.suppressAddress) {
+      await suppressEmailAddress(tx, {
+        organizationId: answer.organizationId,
+        email: answer.toEmail,
+        reason: 'INVALID',
+        sourceNote: 'Our answer bounced',
+        addedBy: `campaign-${event.source}`.slice(0, 60)
+      });
+    }
+    return true;
+  });
+  return { matched: true, changed, campaignPaused: false };
+}
+
 export async function applyCampaignEmailEvent(
   event: CampaignEmailEvent,
   prisma: PrismaClient = defaultPrisma
@@ -69,7 +126,7 @@ export async function applyCampaignEmailEvent(
     where: { id: event.messageId.toLowerCase() },
     select: { id: true, organizationId: true, campaignId: true, recipientId: true, status: true, toEmail: true }
   });
-  if (!message) return none;
+  if (!message) return applyAnswerEmailEvent(event, prisma);
   const at = event.occurredAt ?? new Date();
   const where = { id: message.id, organizationId: message.organizationId };
 
@@ -151,9 +208,17 @@ export async function markCampaignRecipientUnsubscribed(
     where: { id: messageId.toLowerCase(), organizationId },
     select: { recipientId: true }
   });
-  if (!message) return false;
+  // The unsubscribe link of an answer (step E) carries the answer's id.
+  const answer = message
+    ? null
+    : await prisma.emailCampaignAnswer.findFirst({
+        where: { id: messageId.toLowerCase(), organizationId },
+        select: { reply: { select: { recipientId: true } } }
+      });
+  const recipientId = message?.recipientId ?? answer?.reply.recipientId;
+  if (!recipientId) return false;
   const updated = await prisma.emailCampaignRecipient.updateMany({
-    where: { id: message.recipientId, organizationId, status: { notIn: FINAL_RECIPIENT } },
+    where: { id: recipientId, organizationId, status: { notIn: FINAL_RECIPIENT } },
     data: { status: 'UNSUBSCRIBED', nextSendAt: null, finishedAt: now }
   });
   return updated.count > 0;

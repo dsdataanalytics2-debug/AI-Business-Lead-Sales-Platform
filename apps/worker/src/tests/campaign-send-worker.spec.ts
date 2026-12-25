@@ -3,7 +3,8 @@ import {
   campaignSendJobId,
   createCampaignEnqueue,
   createCampaignSendProcessor,
-  startCampaignSchedulerLoop
+  startCampaignSchedulerLoop,
+  createCampaignTick
 } from '../workers/campaign-send.worker.js';
 import { outreachDeliveryWorker } from '../workers/outreach-delivery.worker.js';
 
@@ -68,5 +69,16 @@ describe('campaign send worker (M10 step C)', () => {
     free();
     expect(ticks).toBe(1);
     expect(released).toEqual(['lock']);
+  });
+
+  it('sends approved answers before scheduling, and an answer problem never stops the campaigns (step E)', async () => {
+    const order: string[] = [];
+    const summary = { queued: 1, requeued: 0, interrupted: 0, completedCampaigns: 0, mailboxCap: 50, mailboxUsedToday: 0 };
+    const scheduler = { tick: async () => (order.push('campaigns'), summary) };
+    const answers = { tick: async () => (order.push('answers'), { sent: 1, failed: 0, retry: 0 }) };
+    expect(await createCampaignTick(answers, scheduler).tick()).toBe(summary);
+    expect(order).toEqual(['answers', 'campaigns']);
+    const broken = { tick: async () => Promise.reject(new Error('db down')) };
+    expect(await createCampaignTick(broken, scheduler).tick()).toBe(summary);
   });
 });
