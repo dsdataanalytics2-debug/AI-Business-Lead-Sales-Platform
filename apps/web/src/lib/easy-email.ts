@@ -1,0 +1,258 @@
+/**
+ * The easy way to email a list: read the list, write one email, look, send.
+ * Everything runs through the normal campaign API, so all its checks stay in force.
+ */
+import {
+  EmailCampaignStatus,
+  UnknownBasisPolicy,
+  countryName,
+  splitContactList,
+  type EmailCampaignDto,
+  type EmailCampaignPreviewDto,
+  type EmailCampaignRecipientDto,
+  type EmailCampaignReviewDto,
+  type LawfulBasis,
+  type LeadImportReport
+} from '@leadmate/shared';
+import { ApiClientError, request } from './api-client';
+import { emailCampaignApi, type EmailCampaignForm } from './email-campaign-api';
+
+/** The importer looks up at most 100 mail domains per request. */
+const ROWS_PER_PART = 100;
+const RECIPIENTS_PER_CALL = 2000;
+export const EASY_LIST_MAX_ROWS = 5000;
+export const EASY_LIST_MAX_BYTES = 5 * 1024 * 1024;
+
+export type EasyBasis = Exclude<LawfulBasis, 'UNKNOWN'>;
+
+export const EASY_BASIS_OPTIONS: { value: EasyBasis; label: string }[] = [
+  { value: 'EXISTING_CUSTOMER', label: 'আমাদের পুরনো customer' },
+  { value: 'CONSENT', label: 'তারা নিজেরাই email চেয়েছেন' },
+  { value: 'LEGITIMATE_INTEREST', label: 'ব্যবসার email, তাদের website বা কার্ড থেকে নেওয়া' }
+];
+
+export const REJECT_REASON_BN: Record<string, string> = {
+  MISSING_NAME: 'নাম নেই',
+  MISSING_CONTACT: 'email নেই',
+  INVALID_EMAIL: 'email ঠিকানা ভুল',
+  DISPOSABLE_EMAIL: 'অস্থায়ী (ভুয়া) email',
+  INVALID_COUNTRY: 'দেশ লেখা নেই বা চেনা যায়নি',
+  NO_MAIL_SERVER: 'এই ঠিকানায় email পৌঁছাবে না',
+  SUPPRESSED: 'আর email চান না বলে জানিয়েছেন',
+  DUPLICATE_IN_FILE: 'list-এ দুবার আছে'
+};
+
+export const BLOCK_REASON_BN: Record<string, string> = {
+  NO_EMAIL: 'email নেই',
+  INVALID_EMAIL: 'email ঠিকানা ভুল',
+  SUPPRESSED: 'আর email চান না, বা আগের email ফেরত এসেছে',
+  LAWFUL_BASIS_UNKNOWN: 'কোথায় পাওয়া contact, তা আগে লেখা হয়নি',
+  COUNTRY_NOT_ALLOWED: 'এই দেশ বাদ দেওয়া আছে',
+  DUPLICATE_EMAIL: 'একই email আরেকবার আছে',
+  MISSING_FIELD: 'email-এ বসানোর মতো তথ্য নেই'
+};
+
+export interface EmailTemplate {
+  key: string;
+  label: string;
+  subject: string;
+  body: string;
+}
+
+/** Starting points only: the parts in [brackets] must be filled in before sending. */
+export const EASY_TEMPLATES: EmailTemplate[] = [
+  {
+    key: 'intro',
+    label: 'পরিচয় দেওয়া',
+    subject: 'A quick introduction',
+    body: 'Hello,\n\nWe are {{sender_name}}. We help businesses with [what you do].\n\nYou can see more here: [your website link]\n\nWould you like to know more? Just reply to this email.\n\nBest regards,\n[your name]\n{{sender_name}}'
+  },
+  {
+    key: 'product',
+    label: 'Product দেখানো',
+    subject: '[product name] for your business',
+    body: 'Hello,\n\nWe would like to show you [product name]. It helps you [main benefit].\n\nSee it here: [product link]\n\nIf you want the price or a short demo, just reply to this email.\n\nBest regards,\n[your name]\n{{sender_name}}'
+  },
+  {
+    key: 'offer',
+    label: 'অফার জানানো',
+    subject: 'An offer for you: [short offer]',
+    body: 'Hello,\n\nWe have an offer for you: [your offer].\n\nIt is valid until [date].\n\nTo use it, just reply to this email.\n\nBest regards,\n[your name]\n{{sender_name}}'
+  }
+];
+
+export const DEFAULT_REMINDER = 'Hello,\n\nI wanted to ask if you had time to read my last email.\n\nIf you have any question, just reply.\n\nBest regards,\n{{sender_name}}';
+
+/** "[your name]" and similar parts a person still has to fill in. */
+export function unfilledParts(...texts: string[]): string[] {
+  return [...new Set(texts.flatMap((t) => t.match(/\[[^\]\n]{1,80}\]/g) ?? []))];
+}
+
+/** Excel saves CSV as UTF-8, UTF-16 or Windows-1252 depending on the version. */
+export function decodeListFile(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(buffer);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer);
+  }
+}
+
+export interface EasyList {
+  text: string;
+  defaultCountry: string;
+  basis: EasyBasis;
+  sourceNote: string;
+}
+
+export interface ListResult {
+  rows: number;
+  /** Contacts that were not in the CRM yet. */
+  added: number;
+  existing: number;
+  leadIds: string[];
+  countries: { country: string; contacts: number }[];
+  withoutName: number;
+  skipped: { reason: string; rows: number }[];
+}
+
+export function mergeListReports(rows: number, reports: readonly LeadImportReport[]): ListResult {
+  const ids = new Set<string>();
+  const existing = new Set<string>();
+  const countries = new Map<string, number>();
+  const skipped = new Map<string, number>();
+  let added = 0;
+  let withoutName = 0;
+  for (const r of reports) {
+    added += r.created;
+    withoutName += r.withoutName;
+    r.createdLeadIds.forEach((id) => ids.add(id));
+    r.existingLeadIds.forEach((id) => {
+      existing.add(id);
+      ids.add(id);
+    });
+    r.countries.forEach((c) => countries.set(c.country, (countries.get(c.country) ?? 0) + c.contacts));
+    [...r.rejected, ...r.duplicates.filter((d) => !d.existingLeadId)].forEach((i) => skipped.set(i.reason, (skipped.get(i.reason) ?? 0) + 1));
+  }
+  return {
+    rows,
+    added,
+    existing: existing.size,
+    leadIds: [...ids],
+    countries: [...countries].map(([country, contacts]) => ({ country, contacts })).sort((a, b) => b.contacts - a.contacts),
+    withoutName,
+    skipped: [...skipped].map(([reason, n]) => ({ reason, rows: n })).sort((a, b) => b.rows - a.rows)
+  };
+}
+
+/** Checks (save = false) or saves the list, part by part. Safe to repeat: contacts are never added twice. */
+export async function processList(list: EasyList, save: boolean, onProgress: (done: number, total: number) => void): Promise<ListResult> {
+  const { rows, parts } = splitContactList(list.text, ROWS_PER_PART);
+  const reports: LeadImportReport[] = [];
+  onProgress(0, rows);
+  for (const csv of parts) {
+    const report = await request<LeadImportReport>('/leads/import', {
+      method: 'POST',
+      body: JSON.stringify({
+        csv,
+        sourceNote: list.sourceNote,
+        lawfulBasis: list.basis,
+        ...(list.defaultCountry ? { defaultCountry: list.defaultCountry } : {}),
+        checkMx: true,
+        simpleList: true,
+        dryRun: !save
+      })
+    });
+    reports.push(report);
+    onProgress(Math.min(reports.length * ROWS_PER_PART, rows), rows);
+  }
+  return mergeListReports(rows, reports);
+}
+
+const ZONES: Record<string, string> = {
+  BD: 'Asia/Dhaka', DE: 'Europe/Berlin', AT: 'Europe/Vienna', CH: 'Europe/Zurich', GB: 'Europe/London', IE: 'Europe/Dublin',
+  FR: 'Europe/Paris', ES: 'Europe/Madrid', IT: 'Europe/Rome', NL: 'Europe/Amsterdam', BE: 'Europe/Brussels', LU: 'Europe/Brussels',
+  SE: 'Europe/Stockholm', DK: 'Europe/Copenhagen', NO: 'Europe/Oslo', FI: 'Europe/Helsinki', PL: 'Europe/Warsaw', CZ: 'Europe/Prague',
+  PT: 'Europe/Lisbon', GR: 'Europe/Athens', RO: 'Europe/Bucharest', HU: 'Europe/Prague', SK: 'Europe/Prague', SI: 'Europe/Vienna', HR: 'Europe/Vienna'
+};
+
+export interface EasyEmail {
+  subject: string;
+  body: string;
+  reminder: string | null;
+  when: 'OFFICE_HOURS' | 'ANY_TIME';
+  perDay: number;
+}
+
+/** Office hours follow the country with the most contacts. */
+export function buildCampaignForm(email: EasyEmail, countries: readonly string[], basis: EasyBasis, now: Date): EmailCampaignForm {
+  const office = email.when === 'OFFICE_HOURS';
+  return {
+    name: `${email.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Email'} · ${now.toISOString().slice(0, 10)}`,
+    productId: null,
+    demoLibraryItemId: null,
+    allowedCountries: [...countries],
+    // The person said where this whole list comes from; contacts saved earlier without a note are covered by that answer.
+    unknownBasisPolicy: basis === 'LEGITIMATE_INTEREST' ? UnknownBasisPolicy.TREAT_AS_LEGITIMATE_INTEREST : UnknownBasisPolicy.BLOCK,
+    dailyLimit: email.perDay,
+    timezone: (countries[0] && ZONES[countries[0]]) || 'Asia/Dhaka',
+    sendWindowStart: office ? '09:00' : '00:00',
+    sendWindowEnd: office ? '17:00' : '23:59',
+    sendDays: office ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
+    trackClicks: true,
+    steps: [
+      { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.body },
+      ...(email.reminder ? [{ delayDays: 3, subjectTemplate: `Re: ${email.subject}`.slice(0, 200), bodyTemplate: email.reminder }] : [])
+    ]
+  };
+}
+
+export interface ReadyToSend {
+  campaign: EmailCampaignDto;
+  review: EmailCampaignReviewDto;
+  preview: EmailCampaignPreviewDto | null;
+  recipients: EmailCampaignRecipientDto[];
+}
+
+/** Creates (or updates) the draft campaign and checks every contact. Nothing is sent. */
+export async function prepareCampaign(campaignId: string | null, form: EmailCampaignForm, leadIds: readonly string[], onCreated: (id: string) => void): Promise<ReadyToSend> {
+  let id = campaignId;
+  if (id) {
+    await emailCampaignApi.update(id, form);
+  } else {
+    id = (await emailCampaignApi.create(form)).id;
+    onCreated(id);
+  }
+  for (let i = 0; i < leadIds.length; i += RECIPIENTS_PER_CALL) await emailCampaignApi.addRecipients(id, leadIds.slice(i, i + RECIPIENTS_PER_CALL));
+  const review = await emailCampaignApi.review(id);
+  const [campaign, ready] = await Promise.all([emailCampaignApi.get(id), emailCampaignApi.listRecipients(id, 'READY', 1, 10)]);
+  const preview = ready[0] ? await emailCampaignApi.preview(id, ready[0].id) : null;
+  return { campaign, review, preview, recipients: ready };
+}
+
+/** The person has seen the review and confirmed: approve exactly that version, then start it. */
+export async function approveAndStart(id: string, reviewHash: string): Promise<EmailCampaignDto> {
+  const current = await emailCampaignApi.get(id);
+  if (current.status !== EmailCampaignStatus.APPROVED) await emailCampaignApi.approve(id, reviewHash);
+  return emailCampaignApi.start(id);
+}
+
+export function countryLabel(code: string): string {
+  const en = countryName(code, 'en');
+  const bn = countryName(code, 'bn');
+  return bn === en ? en : `${en} (${bn})`;
+}
+
+export const bnNumber = (n: number) => n.toLocaleString('bn-BD');
+
+export function errorBn(err: unknown): string {
+  if (!(err instanceof ApiClientError)) return 'Internet বা app-এর সাথে যোগাযোগ হয়নি। একটু পরে আবার চেষ্টা করুন।';
+  if (err.statusCode === 401) return 'আপনার login শেষ হয়ে গেছে। আবার login করুন।';
+  if (err.statusCode === 403) return 'এই কাজের অনুমতি আপনার account-এ নেই। Manager-কে বলুন।';
+  if (/email, phone or website column|name column/i.test(err.message)) return 'File-এ email-এর column পাওয়া যায়নি। প্রথম লাইনে "email" লেখা আছে কি না দেখুন।';
+  if (/changed/i.test(err.message)) return 'এর মধ্যে কিছু বদলে গেছে। একবার "পেছনে" গিয়ে আবার দেখুন।';
+  const detail = err.fields && Object.keys(err.fields).length ? Object.values(err.fields).join(' ') : err.message;
+  return `কাজটা হয়নি: ${detail}`;
+}

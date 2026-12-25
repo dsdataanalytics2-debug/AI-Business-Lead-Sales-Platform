@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Package,
+  Send,
   Target
 } from 'lucide-react';
 import { Permissions, type Permission } from '@leadmate/shared';
@@ -40,7 +41,12 @@ interface NavSection {
 
 /** Sidebar grouped by the order of the work: find buyers -> CRM -> outreach -> admin. */
 export const navSections: NavSection[] = [
-  { items: [{ label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }] },
+  {
+    items: [
+      { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+      { label: 'ইমেইল পাঠান', href: '/send', icon: Send, permission: Permissions.CAMPAIGNS_MANAGE }
+    ]
+  },
   {
     title: 'Find buyers',
     items: [

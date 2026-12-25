@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Megaphone, Mail, FileText, Inbox } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { EmailCampaignList } from '@/components/campaigns/email-campaign-list';
@@ -18,6 +19,12 @@ const tabs: { key: CampaignsTab; label: string; icon: React.ElementType }[] = [
 export default function CampaignsPage() {
   const [tab, setTab] = useState<CampaignsTab>('email');
 
+  // /campaigns?tab=replies opens the replies directly.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (tabs.some((t) => t.key === wanted)) setTab(wanted as CampaignsTab);
+  }, []);
+
   return (
     <AppShell>
       <div className="space-y-6">
@@ -29,6 +36,9 @@ export default function CampaignsPage() {
             <h1 className="text-2xl font-bold tracking-tight text-white">Campaigns</h1>
             <p className="text-sm text-slate-400">Reach many contacts with one approved campaign.</p>
           </div>
+          <Link href="/send" lang="bn" className="ml-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">
+            সহজে ইমেইল পাঠান
+          </Link>
         </div>
 
         <div role="tablist" aria-label="Campaign views" className="flex items-center gap-1 border-b border-slate-800">

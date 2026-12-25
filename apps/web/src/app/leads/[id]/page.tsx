@@ -32,6 +32,7 @@ import { AppShell } from '@/components/layout/app-shell';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { getSafeExternalUrl } from '@/lib/safe-url';
 import { formatDate } from '@/lib/format-date';
+import { CountrySelect } from '@/components/country-select';
 import {
   buildLeadPatchPayload,
   type EditLeadFormState
@@ -99,6 +100,7 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
     address: '',
     locality: '',
     city: '',
+    country: '',
     website: ''
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -220,6 +222,7 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
       address: currentLead.address || '',
       locality: currentLead.locality || '',
       city: currentLead.city || '',
+      country: currentLead.country || '',
       website: currentLead.website || ''
     });
     setEditError(null);
@@ -1046,17 +1049,32 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
 
                   <div>
                     <label htmlFor="edit-city" className="block text-slate-300 font-medium mb-1">
-                      City <span className="text-red-400">*</span>
+                      City
                     </label>
                     <input
                       id="edit-city"
                       type="text"
-                      required
+                      // Imported contacts may have no city; that must not block other corrections.
+                      required={pageState.status === 'ready' && !!pageState.lead.city}
                       value={editForm.city}
                       onChange={(e) => setEditForm((prev) => ({ ...prev, city: e.target.value }))}
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label htmlFor="edit-country" className="block text-slate-300 font-medium mb-1">
+                    Country <span className="text-red-400">*</span>
+                  </label>
+                  <CountrySelect
+                    id="edit-country"
+                    required
+                    value={editForm.country ?? ''}
+                    onChange={(country) => setEditForm((prev) => ({ ...prev, country }))}
+                    emptyLabel="Choose a country"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

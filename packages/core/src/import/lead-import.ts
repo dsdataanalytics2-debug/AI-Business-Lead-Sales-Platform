@@ -9,6 +9,7 @@
  * - Country must be an ISO 3166-1 alpha-2 code; there is no silent "BD" default.
  * - Nothing here guesses contact data: empty stays empty.
  */
+import { toCountryCode } from '@leadmate/shared';
 import { normalizeEmail } from '../normalization/email.js';
 import { normalizePhone } from '../normalization/phone.js';
 import { normalizeWebsite } from '../normalization/website.js';
@@ -64,56 +65,7 @@ export const DISPOSABLE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
   'fakeinbox.com'
 ]);
 
-/**
- * Parses CSV text into rows of cells. Handles quoted fields with commas,
- * doubled quotes and line breaks; strips a UTF-8 BOM; skips blank lines.
- * Also accepts ';' as the delimiter when the header line contains more
- * semicolons than commas (common in European Excel exports).
- */
-export function parseCsv(text: string): string[][] {
-  const input = text.replace(/^\uFEFF/, '');
-  const firstLine = input.split(/\r?\n/, 1)[0] ?? '';
-  const delimiter = (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
-
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (input[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cell += ch;
-      }
-      continue;
-    }
-    if (ch === '"' && cell.length === 0) {
-      inQuotes = true;
-    } else if (ch === delimiter) {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && input[i + 1] === '\n') i++;
-      row.push(cell);
-      cell = '';
-      if (row.some((c) => c.trim() !== '')) rows.push(row);
-      row = [];
-    } else {
-      cell += ch;
-    }
-  }
-  row.push(cell);
-  if (row.some((c) => c.trim() !== '')) rows.push(row);
-  return rows;
-}
+export { parseCsv } from '@leadmate/shared';
 
 /** Maps header cells to import fields. Unknown columns are ignored. */
 export function mapCsvHeader(header: readonly string[]): Partial<Record<LeadImportField, number>> {
@@ -183,6 +135,19 @@ export interface ImportRowDefaults {
   /** ISO-2 country used when the row has none. */
   country?: string | null;
   category?: string | null;
+  /**
+   * Simple email lists: country names are understood ("Germany"), and a row without a
+   * business name is listed under its email domain (or its address for free mailboxes).
+   */
+  simpleList?: boolean;
+}
+
+/** Free mailbox providers: the domain says nothing about the business. */
+const FREE_MAIL = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|aol|gmx|web|t-online|proton|protonmail|mail)\.[a-z.]+$/;
+
+function nameFromEmail(rawEmail: string): string {
+  const domain = rawEmail.split('@')[1] ?? '';
+  return !domain || FREE_MAIL.test(domain) ? rawEmail : domain;
 }
 
 /**
@@ -196,10 +161,13 @@ export function normalizeImportRow(
 ): ImportRowResult {
   const text = (field: LeadImportField) => sanitizeImportText(input[field], FIELD_MAX_LENGTH[field] === 2 ? 10 : FIELD_MAX_LENGTH[field]);
 
-  const name = text('name');
+  const name = text('name') || (defaults.simpleList ? nameFromEmail(text('email').toLowerCase()) : '');
   if (!name) return { ok: false, reason: 'MISSING_NAME' };
 
-  const rawCountry = (text('country') || defaults.country || '').toUpperCase();
+  const statedCountry = defaults.simpleList
+    ? sanitizeImportText(input.country, 80) && (toCountryCode(sanitizeImportText(input.country, 80)) ?? 'invalid')
+    : text('country');
+  const rawCountry = (statedCountry || defaults.country || '').toUpperCase();
   if (!ISO_COUNTRY.test(rawCountry)) return { ok: false, reason: 'INVALID_COUNTRY' };
 
   let email: string | null = null;

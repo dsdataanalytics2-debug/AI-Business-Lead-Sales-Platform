@@ -7,6 +7,8 @@ export interface EditLeadFormState {
   address: string;
   locality: string;
   city: string;
+  /** ISO code picked from the country list. */
+  country?: string;
   website: string;
 }
 
@@ -42,6 +44,10 @@ export function buildLeadPatchPayload(
   const trimmedCity = form.city?.trim();
   if (trimmedCity && trimmedCity !== originalLead.city) {
     payload.city = trimmedCity;
+  }
+
+  if (form.country && form.country !== originalLead.country) {
+    payload.country = form.country;
   }
 
   // Nullable string fields
