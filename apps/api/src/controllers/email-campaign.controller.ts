@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import {
+  campaignEmailDraftSchema,
   createEmailCampaignSchema,
   updateEmailCampaignSchema,
   addEmailCampaignRecipientsSchema,
@@ -9,6 +10,7 @@ import {
   emailCampaignActionSchema,
   pauseEmailCampaignSchema
 } from '@leadmate/shared';
+import { campaignEmailDraftService } from '../services/campaign-email-draft.service.js';
 import { emailCampaignReportService } from '../services/email-campaign-report.service.js';
 import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
 
@@ -37,6 +39,11 @@ export const emailCampaignController = {
   create: wrap(async (req, res) => {
     const input = createEmailCampaignSchema.parse(req.body);
     res.status(201).json({ data: await emailCampaignService.create(input, ctx(req)) });
+  }),
+
+  aiDraft: wrap(async (req, res) => {
+    const input = campaignEmailDraftSchema.parse(req.body);
+    res.status(200).json({ data: await campaignEmailDraftService.draft(input, ctx(req)) });
   }),
 
   get: wrap(async (req, res) => {

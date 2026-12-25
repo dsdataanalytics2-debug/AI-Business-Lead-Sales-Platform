@@ -1,6 +1,13 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — easy email page)
+## Last session summary (2026-12-25 — AI writes the campaign email)
+- `/send` step 2 starts with "AI দিয়ে email লেখান": choose a product (or type one), optional notes and link; the language follows the countries of the list (17 languages, English for mixed lists). The AI writes subject, body and reminder as text to edit, plus a Bangla summary so the approver understands an email in another language.
+- `POST /api/v1/email-campaigns/ai-draft` (campaigns:manage, 10/min per organization, audited, usage recorded). It saves and sends nothing; review and approval are unchanged.
+- Checks on the AI text: amounts that are not in the facts are shown as warnings, unknown links become `[link]`, unknown fields become `[...]`, and a text with `[...]` cannot go on.
+- Verified: typecheck; all 186 test files / 2796 tests; web build; the flow in Chrome with a stand-in for Gemini and mail caught locally.
+- Not verified: real Gemini text. Google refuses the saved key (HTTP 401, not valid); the owner must save a new one in Settings → AI Models.
+
+## Earlier session (2026-12-25 — easy email page)
 - New page `/send` in plain Bangla for non-technical people: 1. give a CSV or paste emails, 2. write one email (or start from a sample), 3. look and send. It uses the normal campaign API, so suppression, lawful basis, countries, warm-up and the approval hash all still apply; the send button approves the version on the screen and starts it.
 - The importer accepts simple lists (`simpleList`): only an email column, no header row, country names such as "Germany". It also returns contacts already in the CRM, so a list can be used again.
 - Countries are picked by name everywhere and the country of a contact can be corrected (it could not before). A contact without a city can now be edited.

@@ -274,6 +274,14 @@ export async function campaignReplyDraftRateLimiter(req: Request, res: Response,
 }
 
 /**
+ * AI drafts of campaign emails: 10 requests/min per tenant.
+ */
+export async function campaignEmailDraftRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-email-draft', key, 10, 60, 'Too many AI drafts at once. Please try again in a minute.', req, res, next);
+}
+
+/**
  * Campaign report downloads: 10 per minute per tenant.
  */
 export async function campaignExportRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {

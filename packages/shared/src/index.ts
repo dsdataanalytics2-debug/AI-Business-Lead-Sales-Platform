@@ -15,6 +15,7 @@ export * from './schemas/demo-website.js';
 export * from './schemas/demo-library.js';
 export * from './schemas/email-campaign.js';
 export * from './schemas/campaign-reply.js';
+export * from './schemas/campaign-draft.js';
 export * from './schemas/sales-assistant.js';
 export * from './schemas/outreach.js';
 export * from './schemas/team.js';

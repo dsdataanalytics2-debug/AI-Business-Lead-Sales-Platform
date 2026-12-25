@@ -1,4 +1,6 @@
 import type {
+  CampaignEmailDraftDto,
+  DraftLanguage,
   EmailCampaignDto,
   EmailCampaignRecipientDto,
   EmailCampaignPreviewDto,
@@ -32,11 +34,22 @@ export interface EmailCampaignForm {
 
 export type RecipientFilter = 'ALL' | 'READY' | 'BLOCKED' | 'ACTIVE' | 'COMPLETED' | 'SKIPPED' | 'BOUNCED' | 'COMPLAINED' | 'UNSUBSCRIBED' | 'FAILED' | 'CANCELLED' | 'REPLIED';
 
+export interface CampaignDraftForm {
+  productId: string | null;
+  productName?: string;
+  details?: string;
+  link?: string;
+  countries: string[];
+  language: DraftLanguage;
+  useContactName: boolean;
+}
+
 const base = '/email-campaigns';
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export const emailCampaignApi = {
   list: () => request<EmailCampaignDto[]>(base),
+  aiDraft: (form: CampaignDraftForm) => request<CampaignEmailDraftDto>(`${base}/ai-draft`, { method: 'POST', body: JSON.stringify(form) }),
   get: (id: string) => request<EmailCampaignDto>(one(id)),
   create: (form: EmailCampaignForm) => request<EmailCampaignDto>(base, { method: 'POST', body: JSON.stringify(form) }),
   update: (id: string, form: Partial<EmailCampaignForm>) =>

@@ -179,6 +179,7 @@ const ZONES: Record<string, string> = {
 };
 
 export interface EasyEmail {
+  productId: string | null;
   subject: string;
   body: string;
   reminder: string | null;
@@ -191,7 +192,7 @@ export function buildCampaignForm(email: EasyEmail, countries: readonly string[]
   const office = email.when === 'OFFICE_HOURS';
   return {
     name: `${email.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Email'} · ${now.toISOString().slice(0, 10)}`,
-    productId: null,
+    productId: email.productId,
     demoLibraryItemId: null,
     allowedCountries: [...countries],
     // The person said where this whole list comes from; contacts saved earlier without a note are covered by that answer.
@@ -252,6 +253,11 @@ export function errorBn(err: unknown): string {
   if (err.statusCode === 401) return 'আপনার login শেষ হয়ে গেছে। আবার login করুন।';
   if (err.statusCode === 403) return 'এই কাজের অনুমতি আপনার account-এ নেই। Manager-কে বলুন।';
   if (/email, phone or website column|name column/i.test(err.message)) return 'File-এ email-এর column পাওয়া যায়নি। প্রথম লাইনে "email" লেখা আছে কি না দেখুন।';
+  if (/AI is not set up/i.test(err.message)) return 'AI এখনো চালু করা নেই। Settings → AI Models-এ Gemini key বসাতে হবে। ততক্ষণ নিচে নিজে লিখতে পারেন।';
+  if (/AI key was refused/i.test(err.message)) return 'Gemini key কাজ করছে না। Settings → AI Models-এ নতুন key বসান। ততক্ষণ নিচে নিজে লিখতে পারেন।';
+  if (/AI limit|Too many AI/i.test(err.message)) return 'AI-এর আজকের বা এই মুহূর্তের সীমা শেষ। একটু পরে আবার চেষ্টা করুন, অথবা নিচে নিজে লিখুন।';
+  if (/AI could not/i.test(err.message)) return 'AI এবার লিখতে পারেনি। আবার চাপুন, অথবা নিচে নিজে লিখুন।';
+  if (/link must start/i.test(err.message)) return 'Link-টা ঠিক নেই। https:// দিয়ে শুরু করে পুরো link দিন।';
   if (/changed/i.test(err.message)) return 'এর মধ্যে কিছু বদলে গেছে। একবার "পেছনে" গিয়ে আবার দেখুন।';
   const detail = err.fields && Object.keys(err.fields).length ? Object.values(err.fields).join(' ') : err.message;
   return `কাজটা হয়নি: ${detail}`;
