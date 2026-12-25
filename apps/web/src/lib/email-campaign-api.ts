@@ -24,10 +24,11 @@ export interface EmailCampaignForm {
   sendWindowStart: string;
   sendWindowEnd: string;
   sendDays: number[];
+  trackClicks: boolean;
   steps: EmailCampaignStepForm[];
 }
 
-export type RecipientFilter = 'ALL' | 'READY' | 'BLOCKED' | 'ACTIVE' | 'COMPLETED' | 'SKIPPED' | 'BOUNCED' | 'COMPLAINED' | 'UNSUBSCRIBED' | 'FAILED' | 'CANCELLED';
+export type RecipientFilter = 'ALL' | 'READY' | 'BLOCKED' | 'ACTIVE' | 'COMPLETED' | 'SKIPPED' | 'BOUNCED' | 'COMPLAINED' | 'UNSUBSCRIBED' | 'FAILED' | 'CANCELLED' | 'REPLIED';
 
 const base = '/email-campaigns';
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -83,7 +84,8 @@ export const RECIPIENT_STATUS_LABELS: Record<string, string> = {
   COMPLAINED: 'Marked as spam',
   UNSUBSCRIBED: 'Unsubscribed',
   FAILED: 'Failed',
-  CANCELLED: 'Cancelled'
+  CANCELLED: 'Cancelled',
+  REPLIED: 'Replied — follow-ups stopped'
 };
 
 /** Time zones offered for the send window (the main European markets first). */

@@ -58,6 +58,7 @@ const campaign: EmailCampaignDto = {
   sendWindowEnd: '17:00',
   sendDays: [1, 2, 3, 4, 5],
   pauseReason: null,
+  trackClicks: true,
   startedAt: null,
   pausedAt: null,
   completedAt: null,
@@ -71,7 +72,7 @@ const campaign: EmailCampaignDto = {
     { id: 's2', stepNumber: 2, delayDays: 3, subjectTemplate: 'Re: Hi', bodyTemplate: 'Again' }
   ],
   counts: { total: 10, ready: 7, blocked: 3, blockedByReason: { NO_EMAIL: 3 }, byStatus: { READY: 7, BLOCKED: 3 } },
-  sendStats: { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, skipped: 0, today: 0 }
+  sendStats: { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, skipped: 0, clickedContacts: 0, repliedContacts: 0, today: 0 }
 };
 
 describe('Email campaigns UI', () => {
@@ -134,11 +135,13 @@ describe('Email campaigns UI', () => {
       ...campaign,
       status: 'PAUSED',
       pauseReason: 'Paused automatically: 3 of 40 emails bounced (7.5%). Remove bad addresses before resuming.',
-      counts: { ...campaign.counts, byStatus: { ACTIVE: 30, BOUNCED: 3, COMPLETED: 4 } },
-      sendStats: { queued: 0, sent: 40, delivered: 35, bounced: 3, complained: 0, failed: 0, skipped: 2, today: 12 }
+      counts: { ...campaign.counts, byStatus: { ACTIVE: 30, BOUNCED: 3, COMPLETED: 4, REPLIED: 2 } },
+      sendStats: { queued: 0, sent: 40, delivered: 35, bounced: 3, complained: 0, failed: 0, skipped: 2, clickedContacts: 6, repliedContacts: 2, today: 12 }
     };
     const html = renderToStaticMarkup(<CampaignSendingPanel campaign={paused} canDecide onChange={() => {}} />);
     expect(html).toContain('3 of 40 emails bounced');
+    expect(html).toContain('Clicked a link');
+    expect(html).toContain('2 replied');
     expect(html).toContain('Resume');
     expect(html).toContain('Cancel campaign');
     expect(html).toContain('30 contacts still in the sequence');

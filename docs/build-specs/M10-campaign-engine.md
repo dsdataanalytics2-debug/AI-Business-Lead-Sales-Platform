@@ -11,7 +11,7 @@ allowed country and caps. Sending is through AWS SES (SMTP); replies come to a H
 | A | Rule 2.1.7 amendment, decisions, SES setup guide | done |
 | B | Campaign builder: campaign, 1–3 email steps (first email + up to 2 follow-ups), recipients, template variables, per-recipient preview, eligibility check, approval | done |
 | C | Sending engine: BullMQ scheduler, warm-up and daily caps, send window, pause/resume/stop, auto-pause on bounces, SES events over SNS | done |
-| D | Tracking: signed click links, reply detection over IMAP (Message-ID match), stop follow-ups on reply/unsubscribe/bounce | planned |
+| D | Tracking: signed click links, reply detection over IMAP (Message-ID match), stop follow-ups on reply/unsubscribe/bounce | done |
 | E | Reply inbox, AI reply drafts, approve-to-send | planned |
 | F | Campaign report: sent, bounced, clicked, replied, unsubscribed, per-contact timeline, CSV | planned |
 
@@ -96,3 +96,39 @@ Delivery: delivered time. Reject: failed. Events for single outreach emails upda
 before. Transient bounces are ignored.
 
 **Unsubscribe.** The link carries the message id, so a click also marks the contact `UNSUBSCRIBED`.
+
+## Step D — clicks and replies
+
+Migration `20261225180000_email_campaign_clicks_replies`: `email_campaigns.track_clicks` (default on,
+part of the approval hash), click counts and first-click / replied times on recipients and messages, new
+tables `email_campaign_links` (one row per link in a sent email) and `email_campaign_replies`.
+
+**Clicks.** When a campaign has *Count link clicks* on and the worker has `PUBLIC_API_URL` and
+`UNSUBSCRIBE_TOKEN_SECRET`, each http(s) link in the email (at most 50, URL ≤ 2000 characters) is sent
+as `<PUBLIC_API_URL>/api/v1/c/<message id>.<position>.<signature>`. The signature is an HMAC with a
+key derived from `UNSUBSCRIBE_TOKEN_SECRET` (separate purpose string). The stored email body is the
+approved text with the original links. `GET /api/v1/c/:token` checks the signature, reads the target
+URL from `email_campaign_links` (never from the request, so it is not an open redirect), counts the click
+on the link, the email and the contact, and answers 302 with `Cache-Control: no-store`,
+`Referrer-Policy: no-referrer`. `HEAD` (link scanners) redirects without counting. Bad or unknown
+tokens get a 404 page. Limited to 120 requests a minute per IP. Opens are not tracked.
+
+Known limit: mail security scanners that follow links with `GET` are counted as clicks. The report
+shows clicks as "clicked a link", not as proof a person read the email.
+
+**Replies.** The IMAP mailbox reader (the same read-only poller as bounces: every `IMAP_POLL_INTERVAL_MS`, default 10 minutes; mail from the last 3 days)
+treats every message that is not a bounce report as a possible reply. Match order: a Message-ID of ours
+(`<uuid@sending-domain>`) in `In-Reply-To` / `References` (HEADER), else the sender address equals
+the address of a campaign email sent in the last 30 days (SENDER). Mail from our own domain is ignored.
+A reply is stored once per (organization, Message-ID) with the text without the quoted earlier email.
+A reply stops the sequence: contact `REPLIED` (no further follow-ups, queued ones are skipped), the
+email gets its replied time. Automatic answers (`Auto-Submitted`, `X-Autoreply`, `Precedence:
+bulk/auto_reply`, out-of-office subjects in EN/DE/FR/ES/IT/NL) are stored and flagged but do not stop
+the sequence. A contact that already unsubscribed, bounced or complained keeps that status.
+
+`IMAP_USER` must be the mailbox in `SMTP_REPLY_TO`, and `SMTP_FROM_EMAIL` must be on the sending
+domain that appears in our Message-IDs.
+
+**Web.** Builder section 1 has *Count link clicks*. Section 5 shows "Clicked a link" and "Replied"
+(contacts); the contact list shows clicks per contact and a "Replied" filter. Reading and answering
+replies is step E.

@@ -21,6 +21,7 @@ import {
 } from './campaign-data.js';
 import { checkCampaignHealth } from './campaign-events.js';
 import { addDays, CAMPAIGN_SEND_RETRY } from './campaign-pacing.js';
+import { rewriteCampaignLinks } from './campaign-links.js';
 
 export type CampaignSendOutcome =
   | 'SENT'
@@ -43,6 +44,11 @@ export interface CampaignMessageSenderOptions {
   /** The EMAIL provider (SMTP to SES in production, the mock in development). */
   readonly provider: OutreachDeliveryProvider;
   readonly clock?: () => Date;
+  /**
+   * Click tracking (step D): links are rewritten to `${baseUrl}/api/v1/c/<signed token>`
+   * for campaigns with trackClicks. Off when not given.
+   */
+  readonly linkTracking?: { readonly baseUrl: string; readonly secret: string };
 }
 
 const RECIPIENT_REJECTED: readonly OutreachProviderErrorCode[] = [OutreachProviderErrorCode.RECIPIENT_REJECTED];
@@ -56,6 +62,7 @@ export class CampaignMessageSender {
   private readonly prisma: PrismaClient;
   private readonly provider: OutreachDeliveryProvider;
   private readonly clock: () => Date;
+  private readonly linkTracking?: { readonly baseUrl: string; readonly secret: string };
 
   constructor(options: CampaignMessageSenderOptions) {
     if (!options.provider || options.provider.channel !== OutreachChannel.EMAIL) {
@@ -64,6 +71,7 @@ export class CampaignMessageSender {
     this.prisma = options.prisma ?? defaultPrisma;
     this.provider = options.provider;
     this.clock = options.clock ?? (() => new Date());
+    this.linkTracking = options.linkTracking;
   }
 
   async send(messageId: string): Promise<CampaignSendResult> {
@@ -149,6 +157,25 @@ export class CampaignMessageSender {
       data: { subject: rendered.subject, body: rendered.body }
     });
 
+    // The stored body is the text a person approved; the sent body has tracked links.
+    let sendBody = rendered.body;
+    if (campaign.trackClicks && this.linkTracking) {
+      const tracked = rewriteCampaignLinks(rendered.body, { ...this.linkTracking, messageId: message.id });
+      if (tracked.links.length > 0) {
+        await this.prisma.emailCampaignLink.createMany({
+          data: tracked.links.map((l) => ({
+            organizationId: org,
+            campaignId: campaign.id,
+            messageId: message.id,
+            position: l.position,
+            url: l.url
+          })),
+          skipDuplicates: true
+        });
+        sendBody = tracked.body;
+      }
+    }
+
     try {
       const result = await this.provider.send({
         channel: OutreachChannel.EMAIL,
@@ -157,7 +184,7 @@ export class CampaignMessageSender {
         recipientNormalized: message.toEmail,
         providerIdempotencyToken: message.id,
         subject: rendered.subject,
-        body: rendered.body
+        body: sendBody
       });
       await this.markSent(message, campaign.steps, result.providerName, result.providerMessageId, this.clock());
       return { messageId, outcome: 'SENT' };

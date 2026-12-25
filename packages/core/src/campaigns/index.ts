@@ -6,3 +6,5 @@ export * from './campaign-data.js';
 export * from './campaign-events.js';
 export * from './campaign-scheduler.js';
 export * from './campaign-sender.js';
+export * from './campaign-links.js';
+export * from './campaign-replies.js';

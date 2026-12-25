@@ -82,13 +82,15 @@ export function CampaignSendingPanel({
           <Stat label="Bounced" value={s.bounced} tone={s.bounced ? 'text-amber-300' : 'text-white'} />
           <Stat label="Spam complaints" value={s.complained} tone={s.complained ? 'text-rose-300' : 'text-white'} />
           <Stat label="Skipped" value={s.skipped} />
+          <Stat label="Clicked a link" value={s.clickedContacts} tone={s.clickedContacts ? 'text-sky-300' : 'text-white'} />
+          <Stat label="Replied" value={s.repliedContacts} tone={s.repliedContacts ? 'text-emerald-300' : 'text-white'} />
           <Stat label="Today" value={s.today} />
         </div>
       )}
       {started && (
         <p className="text-xs text-slate-400">
           {active} contacts still in the sequence · {counts.byStatus?.COMPLETED ?? 0} got every email ·{' '}
-          {counts.byStatus?.UNSUBSCRIBED ?? 0} unsubscribed
+          {counts.byStatus?.REPLIED ?? 0} replied · {counts.byStatus?.UNSUBSCRIBED ?? 0} unsubscribed
         </p>
       )}
 

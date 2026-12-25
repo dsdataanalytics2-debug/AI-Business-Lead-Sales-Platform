@@ -144,7 +144,18 @@ export class EmailCampaignService {
       : [];
     const result = new Map<string, EmailCampaignSendStats>();
     for (const c of campaigns) {
-      const stats: EmailCampaignSendStats = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, skipped: 0, today: 0 };
+      const stats: EmailCampaignSendStats = {
+        queued: 0,
+        sent: 0,
+        delivered: 0,
+        bounced: 0,
+        complained: 0,
+        failed: 0,
+        skipped: 0,
+        clickedContacts: 0,
+        repliedContacts: 0,
+        today: 0
+      };
       for (const r of rows.filter((x) => x.campaignId === c.id)) {
         const n = r._count._all;
         if (['QUEUED', 'RETRY', 'SENDING'].includes(r.status)) stats.queued += n;
@@ -168,6 +179,22 @@ export class EmailCampaignService {
       }
       result.set(c.id, stats);
     }
+    if (ids.length > 0) {
+      const [clicked, replied] = await Promise.all([
+        prisma.emailCampaignRecipient.groupBy({
+          by: ['campaignId'],
+          where: { organizationId, campaignId: { in: ids }, clickCount: { gt: 0 } },
+          _count: { _all: true }
+        }),
+        prisma.emailCampaignRecipient.groupBy({
+          by: ['campaignId'],
+          where: { organizationId, campaignId: { in: ids }, repliedAt: { not: null } },
+          _count: { _all: true }
+        })
+      ]);
+      for (const r of clicked) result.get(r.campaignId)!.clickedContacts = r._count._all;
+      for (const r of replied) result.get(r.campaignId)!.repliedContacts = r._count._all;
+    }
     return result;
   }
 
@@ -189,6 +216,7 @@ export class EmailCampaignService {
       sendWindowEnd: c.sendWindowEnd,
       sendDays: c.sendDays,
       pauseReason: c.pauseReason,
+      trackClicks: c.trackClicks,
       startedAt: c.startedAt,
       pausedAt: c.pausedAt,
       completedAt: c.completedAt,
@@ -266,6 +294,7 @@ export class EmailCampaignService {
           sendWindowStart: input.sendWindowStart,
           sendWindowEnd: input.sendWindowEnd,
           sendDays: input.sendDays,
+          trackClicks: input.trackClicks,
           steps: {
             // organizationId comes from the campaign (composite relation).
             create: input.steps.map((step, index) => ({
@@ -334,6 +363,7 @@ export class EmailCampaignService {
       if (input.sendWindowStart !== undefined) data.sendWindowStart = input.sendWindowStart;
       if (input.sendWindowEnd !== undefined) data.sendWindowEnd = input.sendWindowEnd;
       if (input.sendDays !== undefined) data.sendDays = input.sendDays;
+      if (input.trackClicks !== undefined) data.trackClicks = input.trackClicks;
 
       // Guarded on status, so a campaign that started meanwhile is not changed.
       const updated = await tx.emailCampaign.updateMany({
@@ -549,7 +579,10 @@ export class EmailCampaignService {
         blockDetail: r.blockDetail,
         currentStep: r.currentStep,
         nextSendAt: r.nextSendAt,
-        lastSentAt: r.lastSentAt
+        lastSentAt: r.lastSentAt,
+        clickCount: r.clickCount,
+        firstClickedAt: r.firstClickedAt,
+        repliedAt: r.repliedAt
       })),
       total,
       page: query.page,
@@ -612,7 +645,8 @@ export class EmailCampaignService {
         start: campaign.sendWindowStart,
         end: campaign.sendWindowEnd,
         days: campaign.sendDays
-      }
+      },
+      trackClicks: campaign.trackClicks
     });
     return { campaignId: id, counts, reviewHash, canApprove: problems.length === 0, problems };
   }

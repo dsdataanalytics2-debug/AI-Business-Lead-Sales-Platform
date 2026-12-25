@@ -17,6 +17,8 @@ export interface CampaignApprovalSnapshot {
   readyLeadIds: readonly string[];
   /** Send window (time zone, hours, days); part of what is approved. */
   schedule?: { timezone: string; start: string; end: string; days: readonly number[] };
+  /** Whether links are rewritten for click counting. */
+  trackClicks?: boolean;
 }
 
 export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot): string {
@@ -40,7 +42,8 @@ export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot):
             [...snapshot.schedule.days].sort((a, b) => a - b)
           ]
         }
-      : {})
+      : {}),
+    ...(snapshot.trackClicks !== undefined ? { trackClicks: snapshot.trackClicks } : {})
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }

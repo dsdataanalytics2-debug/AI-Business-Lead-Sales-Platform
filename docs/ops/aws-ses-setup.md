@@ -139,7 +139,8 @@ SMTP_REPLY_TO=sales@your-domain.com        # the Hostinger mailbox that receives
 SMTP_DAILY_LIMIT=60                        # start low; raise slowly, always below the SES quota
 EMAIL_FOOTER_TEXT=<company name, postal address, why the recipient gets this email>
 
-# Replies and bounces are read from the Hostinger mailbox
+# Replies and bounces are read from the Hostinger mailbox.
+# IMAP_USER must be the same mailbox as SMTP_REPLY_TO, or replies are never seen.
 IMAP_HOST=imap.hostinger.com
 IMAP_PORT=993
 IMAP_USER=sales@your-domain.com

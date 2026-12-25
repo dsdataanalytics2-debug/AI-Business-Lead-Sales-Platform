@@ -1,6 +1,12 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — M10 campaign engine, step C)
+## Last session summary (2026-12-25 — M10 campaign engine, step D)
+- Clicks: links in campaign emails are sent as signed `/api/v1/c/<token>` links (per-campaign *Count link clicks*, default on, part of the approval); the redirect counts clicks on the link, email and contact and reads the target from the database. Opens are not tracked.
+- Replies: the IMAP mailbox reader stores replies to campaign emails (matched by our Message-ID, else by sender within 30 days), once each, without the quoted text; a real reply marks the contact Replied and stops the follow-ups; out-of-office answers are stored but do not stop them.
+- Migration `20261225180000_email_campaign_clicks_replies` (no drops). Web: click setting, "Clicked a link" / "Replied" numbers, clicks per contact, Replied filter.
+- Next: step E (reply inbox, AI reply drafts, approve to send), then F (report, timeline, CSV). Owner: SES setup; set `IMAP_USER` to the Reply-To mailbox.
+
+## Previous session summary (2026-12-25 — M10 campaign engine, step C)
 - Sending engine built: Approve, then **Start sending** (outreach:manage, with a confirmation); Pause, Resume, Cancel; every action audited. Migration `20261225140000_email_campaign_sending` (send window fields on campaigns, sequence fields on recipients, new `email_campaign_messages`).
 - Worker: scheduler every minute (Redis lock) queues emails only in the campaign window, spread over the day, within the campaign daily limit, the mailbox warm-up (50/day week 1 → 2000) and `SMTP_DAILY_LIMIT`; rate-limited sender re-checks suppression, country, lawful basis and template fields before each email; follow-ups after the step delay; campaign completes on its own. Auto-pause on bounces/complaints, broken login or refused content. Off until `CAMPAIGN_SENDING_ENABLED=true`.
 - SES events: `POST /api/v1/webhooks/ses` (SNS signature + topic check, de-duplicated): delivered, bounced (address suppressed), complaint (suppressed), reject. IMAP bounce reader and the unsubscribe link also update campaign contacts. SMTP provider adds `X-SES-CONFIGURATION-SET` and the `lm_id` tag when `SES_CONFIGURATION_SET` is set.

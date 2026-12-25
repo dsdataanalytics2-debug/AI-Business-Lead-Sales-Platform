@@ -71,6 +71,7 @@ export function formFromCampaign(c: EmailCampaignDto): EmailCampaignForm {
     sendWindowStart: c.sendWindowStart,
     sendWindowEnd: c.sendWindowEnd,
     sendDays: c.sendDays,
+    trackClicks: c.trackClicks,
     steps: c.steps.map((s) => ({ delayDays: s.delayDays, subjectTemplate: s.subjectTemplate, bodyTemplate: s.bodyTemplate }))
   };
 }
@@ -86,6 +87,7 @@ export const EMPTY_CAMPAIGN_FORM: EmailCampaignForm = {
   sendWindowStart: '09:00',
   sendWindowEnd: '17:00',
   sendDays: [1, 2, 3, 4, 5],
+  trackClicks: true,
   steps: DEFAULT_CAMPAIGN_STEPS
 };
 
@@ -626,6 +628,20 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
               ))}
             </div>
           </fieldset>
+          <label className="flex items-start gap-2 text-xs text-slate-300 md:col-span-2">
+            <input
+              type="checkbox"
+              checked={form.trackClicks}
+              disabled={!editable}
+              onChange={(e) => setForm({ ...form, trackClicks: e.target.checked })}
+            />
+            <span>
+              Count link clicks
+              <span className="block text-slate-500">
+                Links in the emails go through our server first so the report can show who clicked. Opens are never tracked.
+              </span>
+            </span>
+          </label>
         </div>
       </section>
 
@@ -696,7 +712,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
             <div role="tablist" aria-label="Contact status" className="flex gap-1 text-xs">
               {(editable
                 ? (['ALL', 'READY', 'BLOCKED'] as const)
-                : (['ALL', 'ACTIVE', 'COMPLETED', 'BOUNCED', 'UNSUBSCRIBED', 'SKIPPED', 'BLOCKED'] as const)
+                : (['ALL', 'ACTIVE', 'REPLIED', 'COMPLETED', 'BOUNCED', 'UNSUBSCRIBED', 'SKIPPED', 'BLOCKED'] as const)
               ).map((f) => (
                 <button
                   key={f}
@@ -717,7 +733,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
               <ul className="max-h-80 overflow-y-auto divide-y divide-slate-800/60 border border-slate-800 rounded-lg">
                 {recipients.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
-                    {['READY', 'ACTIVE', 'COMPLETED'].includes(r.status) ? (
+                    {['READY', 'ACTIVE', 'COMPLETED', 'REPLIED'].includes(r.status) ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
@@ -732,6 +748,11 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                         {RECIPIENT_STATUS_LABELS[r.status] ?? r.status}
                         {r.currentStep > 0 ? ` · ${r.currentStep} sent` : ''}
                         {r.status === 'ACTIVE' && r.nextSendAt ? ` · next ${new Date(r.nextSendAt).toLocaleDateString()}` : ''}
+                      </span>
+                    )}
+                    {r.clickCount > 0 && (
+                      <span className="text-sky-300">
+                        {r.clickCount} {r.clickCount === 1 ? 'click' : 'clicks'}
                       </span>
                     )}
                     {r.blockReason && <span className="text-amber-300">{blockReasonLabel(r.blockReason, r.blockDetail)}</span>}

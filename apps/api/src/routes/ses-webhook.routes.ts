@@ -28,6 +28,7 @@ import {
 } from '@leadmate/core';
 import { env } from '../config/env.js';
 import { logger } from '../middleware/logger.js';
+import { sesWebhookRateLimiter } from '../middleware/rate-limiter.js';
 
 export const SES_WEBHOOK_BODY_LIMIT = '256kb';
 export const SES_WEBHOOK_PROVIDER = 'SES_SNS';
@@ -84,6 +85,7 @@ export function createSesWebhookRouter(options: SesWebhookRouterOptions = {}): R
 
   router.post(
     '/',
+    sesWebhookRateLimiter,
     express.text({ type: () => true, limit: SES_WEBHOOK_BODY_LIMIT }),
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {

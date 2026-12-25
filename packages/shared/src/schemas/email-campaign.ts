@@ -117,6 +117,7 @@ const campaignFields = {
   sendWindowStart: clockTime,
   sendWindowEnd: clockTime,
   sendDays,
+  trackClicks: z.boolean(),
   steps: stepsSchema
 };
 
@@ -130,7 +131,8 @@ export const createEmailCampaignSchema = z
     timezone: campaignFields.timezone.default('Europe/Berlin'),
     sendWindowStart: campaignFields.sendWindowStart.default('09:00'),
     sendWindowEnd: campaignFields.sendWindowEnd.default('17:00'),
-    sendDays: campaignFields.sendDays.default([1, 2, 3, 4, 5])
+    sendDays: campaignFields.sendDays.default([1, 2, 3, 4, 5]),
+    trackClicks: campaignFields.trackClicks.default(true)
   })
   .strict()
   .superRefine(windowRefinement);
@@ -148,6 +150,7 @@ export const updateEmailCampaignSchema = z
     sendWindowStart: campaignFields.sendWindowStart.optional(),
     sendWindowEnd: campaignFields.sendWindowEnd.optional(),
     sendDays: campaignFields.sendDays.optional(),
+    trackClicks: campaignFields.trackClicks.optional(),
     steps: stepsSchema.optional()
   })
   .strict()
@@ -205,7 +208,8 @@ export const EMAIL_CAMPAIGN_RECIPIENT_STATUSES = [
   'COMPLAINED',
   'UNSUBSCRIBED',
   'FAILED',
-  'CANCELLED'
+  'CANCELLED',
+  'REPLIED'
 ] as const;
 
 export const listEmailCampaignRecipientsQuerySchema = z
@@ -243,6 +247,10 @@ export interface EmailCampaignSendStats {
   complained: number;
   failed: number;
   skipped: number;
+  /** Contacts who clicked a link at least once (step D). */
+  clickedContacts: number;
+  /** Contacts who replied (automatic answers not counted). */
+  repliedContacts: number;
   /** Emails queued since today's window opened (counts against the daily limit). */
   today: number;
 }
@@ -264,6 +272,7 @@ export interface EmailCampaignDto {
   sendWindowEnd: string;
   sendDays: number[];
   pauseReason: string | null;
+  trackClicks: boolean;
   startedAt: string | Date | null;
   pausedAt: string | Date | null;
   completedAt: string | Date | null;
@@ -290,6 +299,9 @@ export interface EmailCampaignRecipientDto {
   currentStep: number;
   nextSendAt: string | Date | null;
   lastSentAt: string | Date | null;
+  clickCount: number;
+  firstClickedAt: string | Date | null;
+  repliedAt: string | Date | null;
 }
 
 export interface EmailCampaignPreviewDto {

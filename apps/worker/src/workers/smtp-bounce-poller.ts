@@ -1,6 +1,7 @@
 /**
- * Reads bounce reports from the sending mailbox over IMAP (read-only) and
- * marks the matching outreach deliveries FAILED. Hard address failures
+ * Reads the mailbox over IMAP (read-only). Bounce reports mark the matching
+ * outreach deliveries / campaign emails FAILED or BOUNCED; replies to campaign
+ * emails are stored and stop that contact's follow-ups (M10 step D). Hard address failures
  * (5.1.x, 5.2.1) also put the address on the SuppressionList so it is never
  * emailed again.
  *
@@ -17,7 +18,9 @@ import {
   parseBounceMessage,
   bounceToOutreachEvent,
   applyCampaignEmailEvent,
-  campaignMessageIdFromHeader
+  campaignMessageIdFromHeader,
+  parseMailMessage,
+  recordCampaignReply
 } from '@leadmate/core';
 import { logger } from '../config/logger.js';
 
@@ -32,6 +35,10 @@ export interface BounceProcessingSummary {
   suppressed: number;
   /** Campaign emails (M10) marked bounced. */
   campaignBounces: number;
+  /** New replies to campaign emails (M10 step D), automatic answers included. */
+  campaignReplies: number;
+  /** Contacts whose follow-ups stopped because they replied. */
+  repliesStoppedFollowUps: number;
 }
 
 /** True for statuses that mean the address itself is bad. */
@@ -41,17 +48,34 @@ export function isAddressFailure(status: string | null): boolean {
 
 export async function processBounceSources(
   sources: Iterable<string> | AsyncIterable<string>,
-  deps: { ownDomain: string; prisma?: PrismaClient; processor?: OutreachWebhookEventProcessor }
+  deps: { ownDomain: string; prisma?: PrismaClient; processor?: OutreachWebhookEventProcessor; recordReplies?: boolean }
 ): Promise<BounceProcessingSummary> {
   const prisma = deps.prisma ?? defaultPrisma;
   const processor = deps.processor ?? new OutreachWebhookEventProcessor({ prisma });
-  const summary: BounceProcessingSummary = { scanned: 0, bounces: 0, failedDeliveries: 0, suppressed: 0, campaignBounces: 0 };
+  const summary: BounceProcessingSummary = {
+    scanned: 0,
+    bounces: 0,
+    failedDeliveries: 0,
+    suppressed: 0,
+    campaignBounces: 0,
+    campaignReplies: 0,
+    repliesStoppedFollowUps: 0
+  };
 
   for await (const source of sources) {
     summary.scanned++;
     const bounce = parseBounceMessage(source, deps.ownDomain);
-    const event = bounce ? bounceToOutreachEvent(bounce) : null;
-    if (!bounce || !event) continue;
+    if (!bounce) {
+      // Not a bounce: it may be a reply to a campaign email.
+      if (deps.recordReplies !== false) {
+        const reply = await recordCampaignReply(parseMailMessage(source), { ownDomain: deps.ownDomain }, prisma);
+        if (reply.created) summary.campaignReplies++;
+        if (reply.stopped) summary.repliesStoppedFollowUps++;
+      }
+      continue;
+    }
+    const event = bounceToOutreachEvent(bounce);
+    if (!event) continue;
     summary.bounces++;
 
     const result = await processor.processEvent(event);

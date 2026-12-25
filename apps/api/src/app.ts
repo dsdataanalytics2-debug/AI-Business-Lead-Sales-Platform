@@ -28,6 +28,7 @@ import { aiSettingsRouter } from './routes/ai-settings.routes.js';
 import { aiRouter } from './routes/ai.routes.js';
 import { unsubscribeRouter } from './routes/unsubscribe.routes.js';
 import { sesWebhookRouter } from './routes/ses-webhook.routes.js';
+import { campaignClickRouter } from './routes/campaign-click.routes.js';
 import { productRouter } from './routes/product.routes.js';
 import { salesMissionRouter } from './routes/sales-mission.routes.js';
 
@@ -100,6 +101,7 @@ export function createApp(): Express {
   app.use('/api/v1/locations', locationRouter);
   app.use('/api/v1/ai', aiRouter);
   app.use('/api/v1/unsubscribe', unsubscribeRouter);
+  app.use('/api/v1/c', campaignClickRouter);
 
 
   // 404 handler
