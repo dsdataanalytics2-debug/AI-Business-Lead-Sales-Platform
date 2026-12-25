@@ -60,7 +60,7 @@ Violating any of these is a failure, even if the user's request seems to allow i
 4. Never enable a data source that is not `APPROVED` outside development. Never hardcode provider terms, prices, or quotas.
 5. Never scrape in violation of a site's terms, use login-based scraping, or bypass access controls. Facebook/Instagram data only via authorized API, links on an official business site, or manual input.
 6. Store business/public contact data only — never harvested private personal data.
-7. **No code path may send WhatsApp/email/SMS automatically.** Drafts only.
+7. **No code path may send WhatsApp/email/SMS without a person's approval.** A single message goes out only from a draft a person approved. Campaign email (M10) goes out only after a person approves the whole campaign: its contacts, template, follow-up steps, mailboxes and limits. Before every campaign email the system still checks the `SuppressionList`, the contact's lawful basis and an allowed country, the mailbox daily cap and warm-up limit, and adds the unsubscribe footer and headers. Follow-up steps stop for a contact who replied, unsubscribed or bounced. Replies written by AI stay drafts until a person approves them. WhatsApp and SMS stay draft-only. *(Amended 2026-12-24 with the owner's approval.)*
 8. Every demo carries `DEMO — NOT OFFICIAL`, `noindex,nofollow` (meta + `X-Robots-Tag`), an unguessable URL, and an expiry.
 9. Never invent: data sources, StoreMate API details, provider terms, legal claims, business facts. Use mocks and mark `BLOCKED-ON-HUMAN`.
 
@@ -282,6 +282,7 @@ Each playbook is a ready prompt. When I name one (e.g. "use playbook 5.A for …
 | M7 | StoreMate Demo Lite |
 | M8 | AI sales assistant (drafts only) |
 | M9 | Analytics & cost reports |
+| M10 | Campaign engine: approved email campaigns with warm-up, follow-ups, click and reply tracking, AI reply drafts, campaign report |
 
 Build **one at a time**. Do not start M(n+1) until M(n) meets its acceptance criteria and I approve.
 
