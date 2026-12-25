@@ -1,6 +1,17 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — M10 browser run, fixes, security updates)
+## Last session summary (2026-12-25 — easy email page)
+- New page `/send` in plain Bangla for non-technical people: 1. give a CSV or paste emails, 2. write one email (or start from a sample), 3. look and send. It uses the normal campaign API, so suppression, lawful basis, countries, warm-up and the approval hash all still apply; the send button approves the version on the screen and starts it.
+- The importer accepts simple lists (`simpleList`): only an email column, no header row, country names such as "Germany". It also returns contacts already in the CRM, so a list can be used again.
+- Countries are picked by name everywhere and the country of a contact can be corrected (it could not before). A contact without a city can now be edited.
+- Dashboard starts with four big buttons and "today" (replies waiting, paused and running campaigns).
+- First real email sent through the owner's mailbox (zerox.com.bd, one own address): delivered, and the reply came back and matched the campaign by its Message-ID.
+- Verified: typecheck in all workspaces; all 184 test files / 2783 tests; web build; the whole easy flow in Chrome on the test database with mail caught locally.
+- `NEXT_DIST_DIR` lets a second web build or test stack run beside a running dev server.
+- Note: VS Code (`python.terminal.useEnvFile`) copies the root `.env` into new terminals and those values win over `apps/*/.env`; open a new terminal after changing them.
+- Next: shorter menu and a Bangla/English switch for the older pages (plan items 4 and 5, not started); owner merges the pull request and sets up SES; then deploy.
+
+## Previous session summary (2026-12-25 — M10 browser run, fixes, security updates)
 - A whole campaign was run in the browser (web, API and worker on the test database, mail caught locally, nothing sent out): CSV import, build, approve, start, click, unsubscribe, reply, approved answer, follow-up, report, history, CSV. All checks pass.
 - Fixed from that run: follow-ups now carry In-Reply-To/References, so they join the first email's thread; "Today" no longer drops to 0 when a campaign completes; "0 ready" is hidden after the start.
 - Security updates without major version changes: Next.js 15.2.1 → 15.5.31, plus vite, shell-quote, qs, concurrently, body-parser and other indirect packages. `npm audit` critical went from 7 to 2 (both vitest, tests only).

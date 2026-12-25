@@ -31,6 +31,7 @@ import { KpiSummaryCards } from '@/components/dashboard/kpi-summary-cards';
 import { CurrentPipelineCard } from '@/components/dashboard/current-pipeline-card';
 import { LeadSourcesCard } from '@/components/dashboard/lead-sources-card';
 import { OutreachPerformanceCard } from '@/components/dashboard/outreach-performance-card';
+import { EasyHome } from '@/components/dashboard/easy-home';
 import { TeamPerformanceTable } from '@/components/dashboard/team-performance-table';
 import {
   type DashboardAssigneeOption,
@@ -213,6 +214,8 @@ export default function DashboardPage() {
   return (
     <AppShell>
       <div className="max-w-7xl mx-auto space-y-6">
+        {hasPermission(Permissions.CAMPAIGNS_MANAGE) && <EasyHome />}
+
         {/* Header & Role Context Banner */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-sm">
           <div>

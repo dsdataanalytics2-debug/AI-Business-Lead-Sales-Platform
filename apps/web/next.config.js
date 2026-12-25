@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // A second copy (check build, test stack) must not write into the folder of a running app.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   transpilePackages: ['@leadmate/shared'],
   webpack: (config) => {
     config.resolve.extensionAlias = {

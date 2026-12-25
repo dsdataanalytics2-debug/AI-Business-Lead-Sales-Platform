@@ -142,6 +142,12 @@ export const leadListQuerySchema = cursorPaginationSchema.extend({
 export type LeadListQuery = z.infer<typeof leadListQuerySchema>;
 
 
+const isoCountrySchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}$/, 'Country must be a 2-letter ISO code (e.g. DE, FR, GB)'));
+
 /**
  * LeadUpdateRequest
  * Strict schema rejecting organizationId, primarySource, CRM fields, and credentials.
@@ -154,6 +160,7 @@ export const leadUpdateRequestSchema = z
     address: z.string().trim().max(500).nullable().optional(),
     locality: z.string().trim().max(100).nullable().optional(),
     city: z.string().trim().min(1, 'City cannot be empty').max(100).optional(),
+    country: isoCountrySchema.optional(),
     website: z.string().trim().max(255).nullable().optional()
   })
   .strict()
@@ -204,12 +211,6 @@ export const LAWFUL_BASIS_VALUES = ['UNKNOWN', 'CONSENT', 'LEGITIMATE_INTEREST',
 export const lawfulBasisSchema = z.enum(LAWFUL_BASIS_VALUES);
 export type LawfulBasis = z.infer<typeof lawfulBasisSchema>;
 
-const isoCountrySchema = z
-  .string()
-  .trim()
-  .transform((v) => v.toUpperCase())
-  .pipe(z.string().regex(/^[A-Z]{2}$/, 'Country must be a 2-letter ISO code (e.g. DE, FR, GB)'));
-
 /** POST /api/v1/leads — add one business the owner already knows. */
 export const leadCreateRequestSchema = z
   .object({
@@ -241,6 +242,8 @@ export const leadImportRequestSchema = z
     consentNote: z.string().trim().max(500).optional(),
     /** Look up MX records and skip emails whose domain cannot receive mail. */
     checkMx: z.boolean().default(false),
+    /** Simple email list: no name column needed, country names ("Germany") are understood. */
+    simpleList: z.boolean().optional(),
     /** Validate and report only; create nothing. */
     dryRun: z.boolean().default(false)
   })
@@ -259,6 +262,12 @@ export interface LeadImportReport {
   totalRows: number;
   created: number;
   createdLeadIds: string[];
+  /** Contacts of this list that were in the CRM before (all of them; `duplicates` is capped). */
+  existingLeadIds: string[];
+  /** Countries of the new and the existing contacts together. */
+  countries: { country: string; contacts: number }[];
+  /** Rows listed under their email address or domain because they have no business name. */
+  withoutName: number;
   duplicates: LeadImportRowIssue[];
   rejected: LeadImportRowIssue[];
   /** Columns recognised in the header, e.g. { name: 0, email: 1 }. */

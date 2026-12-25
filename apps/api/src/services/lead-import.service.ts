@@ -101,7 +101,7 @@ export class LeadImportService {
     const rows = parseCsv(input.csv);
     if (rows.length < 2) throw new BadRequestError('The CSV needs a header row and at least one data row');
     const { records, mapping } = csvRowsToRecords(rows);
-    if (mapping.name === undefined) {
+    if (mapping.name === undefined && !(input.simpleList && mapping.email !== undefined)) {
       throw new BadRequestError('The CSV needs a name column (name, business, company)');
     }
     if (mapping.email === undefined && mapping.phone === undefined && mapping.website === undefined) {
@@ -116,7 +116,11 @@ export class LeadImportService {
     const valid: Array<{ rowNumber: number; row: NormalizedImportRow }> = [];
 
     records.forEach((record, i) => {
-      const res = normalizeImportRow(record, { country: input.defaultCountry, category: input.defaultCategory });
+      const res = normalizeImportRow(record, {
+        country: input.defaultCountry,
+        category: input.defaultCategory,
+        simpleList: input.simpleList
+      });
       if (res.ok) valid.push({ rowNumber: i + 1, row: res.row });
       else rejected.push({ row: i + 1, reason: res.reason });
     });
@@ -162,6 +166,10 @@ export class LeadImportService {
       toCreate.push(item);
     }
 
+    const existingLeadIds = [...new Set(duplicatesOut.map((d) => d.existingLeadId).filter((id): id is string => !!id))];
+    const countries = await this.countCountries(toCreate.map((c) => c.row.country), existingLeadIds, context.organizationId);
+    const withoutName = toCreate.filter((c) => !records[c.rowNumber - 1].name?.trim()).length;
+
     const createdLeadIds: string[] = [];
     if (!input.dryRun) {
       const provenance: ProvenanceInput = {
@@ -199,10 +207,31 @@ export class LeadImportService {
       totalRows: records.length,
       created: input.dryRun ? toCreate.length : createdLeadIds.length,
       createdLeadIds,
+      existingLeadIds,
+      countries,
+      withoutName,
       duplicates: duplicatesOut.slice(0, REPORT_ISSUE_LIMIT),
       rejected: rejected.slice(0, REPORT_ISSUE_LIMIT),
       columns: mapping as Record<string, number>
     };
+  }
+
+  private async countCountries(
+    newCountries: string[],
+    existingLeadIds: string[],
+    organizationId: string
+  ): Promise<{ country: string; contacts: number }[]> {
+    const counts = new Map<string, number>();
+    for (const country of newCountries) counts.set(country, (counts.get(country) ?? 0) + 1);
+    if (existingLeadIds.length > 0) {
+      const groups = await prisma.lead.groupBy({
+        by: ['country'],
+        where: { organizationId, id: { in: existingLeadIds } },
+        _count: { _all: true }
+      });
+      for (const g of groups) counts.set(g.country, (counts.get(g.country) ?? 0) + g._count._all);
+    }
+    return [...counts].map(([country, contacts]) => ({ country, contacts })).sort((a, b) => b.contacts - a.contacts);
   }
 
   private async findDomainsWithoutMail(domains: string[]): Promise<Set<string>> {

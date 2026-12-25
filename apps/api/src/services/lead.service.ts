@@ -383,6 +383,7 @@ export class LeadService {
           ...(input.address !== undefined ? { address: input.address } : {}),
           ...(input.locality !== undefined ? { locality: input.locality } : {}),
           ...(input.city ? { city: input.city } : {}),
+          ...(input.country ? { country: input.country } : {}),
           ...(input.website !== undefined ? { website: input.website, normalizedWebsite } : {})
         },
         include: {
@@ -420,6 +421,7 @@ export class LeadService {
             name: existing.name,
             category: existing.category,
             city: existing.city,
+            country: existing.country,
             website: existing.website,
             address: existing.address,
             locality: existing.locality
@@ -428,6 +430,7 @@ export class LeadService {
             name: updated.name,
             category: updated.category,
             city: updated.city,
+            country: updated.country,
             website: updated.website,
             address: updated.address,
             locality: updated.locality

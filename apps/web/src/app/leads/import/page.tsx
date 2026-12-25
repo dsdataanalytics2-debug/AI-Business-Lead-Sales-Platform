@@ -12,6 +12,7 @@ import { Loader2, Upload, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-rea
 import { Permissions, type LeadImportReport } from '@leadmate/shared';
 import { useAuth } from '@/lib/auth-context';
 import { AppShell } from '@/components/layout/app-shell';
+import { CountrySelect } from '@/components/country-select';
 import { ContactsTabs } from '@/components/leads/contacts-tabs';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 
@@ -79,6 +80,10 @@ export default function LeadImportPage() {
         </div>
 
         <ContactsTabs active="import" />
+
+        <Link href="/send" lang="bn" className="block p-4 rounded-xl bg-indigo-950/50 border border-indigo-700 text-sm text-indigo-100 hover:border-indigo-400">
+          অনেকজনকে email পাঠাতে চান? <span className="font-semibold underline">এখানে চাপুন</span>: CSV দিন, কী পাঠাবেন লিখুন, পাঠান।
+        </Link>
 
         {!canWrite ? (
           <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/60 text-xs text-amber-200">
@@ -219,14 +224,13 @@ function ManualLeadForm() {
           <input id="m-city" className={inputClass} value={form.city} onChange={set('city')} />
         </div>
         <div>
-          <label htmlFor="m-country" className={labelClass}>Country code *</label>
-          <input
+          <label htmlFor="m-country" className={labelClass}>Country *</label>
+          <CountrySelect
             id="m-country"
             className={inputClass}
             value={form.country}
-            onChange={set('country')}
-            placeholder="DE, FR, GB"
-            maxLength={2}
+            onChange={(country) => setForm((f) => ({ ...f, country }))}
+            emptyLabel="Choose a country"
             required
           />
         </div>
@@ -324,14 +328,7 @@ function CsvImportForm() {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="c-country" className={labelClass}>Country if a row has none</label>
-          <input
-            id="c-country"
-            className={inputClass}
-            value={defaultCountry}
-            onChange={(e) => setDefaultCountry(e.target.value)}
-            placeholder="DE"
-            maxLength={2}
-          />
+          <CountrySelect id="c-country" className={inputClass} value={defaultCountry} onChange={setDefaultCountry} emptyLabel="None" />
         </div>
         <div>
           <label htmlFor="c-category" className={labelClass}>Category if a row has none</label>

@@ -1,0 +1,135 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createEmailCampaignSchema, type LeadImportReport } from '@leadmate/shared';
+import { findUnknownTemplateVariables } from '@leadmate/core';
+import { EasyEmailWizard, ListSummary, ReviewStep } from '../components/easy/easy-email-wizard';
+import { todayItems } from '../components/dashboard/easy-home';
+import { CountrySelect } from '../components/country-select';
+import { emailCampaignApi } from '../lib/email-campaign-api';
+import {
+  DEFAULT_REMINDER,
+  EASY_TEMPLATES,
+  approveAndStart,
+  buildCampaignForm,
+  decodeListFile,
+  mergeListReports,
+  unfilledParts,
+  type EasyEmail,
+  type ReadyToSend
+} from '../lib/easy-email';
+
+const report = (over: Partial<LeadImportReport>): LeadImportReport => ({
+  dryRun: false, totalRows: 0, created: 0, createdLeadIds: [], existingLeadIds: [], countries: [], withoutName: 0, duplicates: [], rejected: [], columns: {}, ...over
+});
+const email: EasyEmail = { subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
+
+const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
+  ({
+    campaign: { id: 'c1', dailyLimit: 50, sendWindowStart: '09:00' },
+    review: { campaignId: 'c1', reviewHash: 'h', canApprove: (over.ready ?? 2) > 0, problems: [], counts: { total: 3, ready: over.ready ?? 2, blocked: 1, blockedByReason: over.blocked ?? { SUPPRESSED: 1 }, byStatus: {} } },
+    preview: { email: 'a@a.example', footerPreview: 'ZeroX, Tangail', emails: [{ stepNumber: 1, delayDays: 0, subject: 'Hi', body: '<b>x</b>' }] },
+    recipients: [{ email: 'a@a.example' }, { email: 'b@b.example' }]
+  }) as unknown as ReadyToSend;
+
+const review = (props: Partial<React.ComponentProps<typeof ReviewStep>>) =>
+  renderToStaticMarkup(<ReviewStep ready={ready()} canSend busy={false} error={null} confirmed={false} onConfirm={() => {}} onBack={() => {}} onSend={() => {}} {...props} />);
+
+describe('Easy email', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('starts with the list and cannot go on before a list and its origin are given', () => {
+    const html = renderToStaticMarkup(<EasyEmailWizard canSend />);
+    expect(html).toContain('CSV file বাছতে এখানে চাপুন');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>List দেখে নিন/);
+    expect(html).not.toContain('checked=""');
+  });
+
+  it('adds up the parts of a list; a contact is counted once', () => {
+    const result = mergeListReports(5, [
+      report({ created: 2, createdLeadIds: ['a', 'b'], countries: [{ country: 'DE', contacts: 2 }], withoutName: 1 }),
+      report({
+        created: 0,
+        existingLeadIds: ['c'],
+        countries: [{ country: 'DE', contacts: 1 }],
+        duplicates: [{ row: 1, reason: 'ALREADY_IN_CRM', existingLeadId: 'c' }, { row: 2, reason: 'DUPLICATE_IN_FILE' }],
+        rejected: [{ row: 3, reason: 'INVALID_EMAIL' }]
+      })
+    ]);
+    expect(result).toMatchObject({ added: 2, existing: 1, leadIds: ['a', 'b', 'c'], withoutName: 1, countries: [{ country: 'DE', contacts: 3 }] });
+    expect(result.skipped).toEqual([{ reason: 'INVALID_EMAIL', rows: 1 }, { reason: 'DUPLICATE_IN_FILE', rows: 1 }]);
+    const html = renderToStaticMarkup(<ListSummary result={result} countries={['DE']} onCountries={() => {}} />);
+    expect(html).toContain('email ঠিকানা ভুল');
+    expect(html).toContain('Germany (জার্মানি)');
+  });
+
+  it('builds a campaign the API accepts, in office hours of the main country', () => {
+    const form = buildCampaignForm({ ...email, reminder: DEFAULT_REMINDER }, ['DE', 'FR'], 'CONSENT', new Date('2026-12-25T10:00:00Z'));
+    expect(createEmailCampaignSchema.safeParse(form).success).toBe(true);
+    expect(form).toMatchObject({ timezone: 'Europe/Berlin', sendWindowStart: '09:00', sendDays: [1, 2, 3, 4, 5], allowedCountries: ['DE', 'FR'], unknownBasisPolicy: 'BLOCK' });
+    expect(form.steps).toHaveLength(2);
+    expect(buildCampaignForm({ ...email, when: 'ANY_TIME' }, ['BD'], 'LEGITIMATE_INTEREST', new Date())).toMatchObject({ timezone: 'Asia/Dhaka', sendDays: [0, 1, 2, 3, 4, 5, 6], unknownBasisPolicy: 'TREAT_AS_LEGITIMATE_INTEREST' });
+  });
+
+  it('templates use known fields only and must be filled in', () => {
+    for (const t of EASY_TEMPLATES) {
+      expect(findUnknownTemplateVariables(t.subject + t.body)).toEqual([]);
+      expect(unfilledParts(t.subject, t.body).length).toBeGreaterThan(0);
+    }
+    expect(unfilledParts('Hi [name]', 'and [name]')).toEqual(['[name]']);
+    expect(unfilledParts('Hi', DEFAULT_REMINDER)).toEqual([]);
+  });
+
+  it('reads files saved by Excel in other encodings', () => {
+    expect(decodeListFile(new Uint8Array([0x4d, 0xfc, 0x6c]).buffer)).toBe('Mül');
+    expect(decodeListFile(new Uint8Array([0xff, 0xfe, 0x41, 0x00]).buffer)).toBe('A');
+    expect(decodeListFile(new TextEncoder().encode('ঢাকা').buffer as ArrayBuffer)).toBe('ঢাকা');
+  });
+
+  it('shows who gets it and why others do not; sending needs the tick, a ready contact and permission', () => {
+    const html = review({});
+    expect(html).toContain('আর email চান না');
+    expect(html).toContain('unsubscribe link নিজে থেকেই বসবে');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    const button = /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*জনকে পাঠান/;
+    expect(html).toMatch(button);
+    expect(review({ confirmed: true })).not.toMatch(button);
+    expect(review({ confirmed: true, ready: ready({ ready: 0 }) })).toMatch(button);
+    expect(review({ confirmed: true, canSend: false })).not.toContain('জনকে পাঠান');
+  });
+
+  it('approves the version on the screen, then starts; a retry does not approve twice', async () => {
+    const get = vi.spyOn(emailCampaignApi, 'get').mockResolvedValue({ status: 'DRAFT' } as never);
+    const approve = vi.spyOn(emailCampaignApi, 'approve').mockResolvedValue({} as never);
+    const start = vi.spyOn(emailCampaignApi, 'start').mockResolvedValue({} as never);
+    await approveAndStart('c1', 'hash');
+    expect(approve).toHaveBeenCalledWith('c1', 'hash');
+    expect(start).toHaveBeenCalledTimes(1);
+    get.mockResolvedValue({ status: 'APPROVED' } as never);
+    await approveAndStart('c1', 'hash');
+    expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed approval never starts the campaign', async () => {
+    vi.spyOn(emailCampaignApi, 'get').mockResolvedValue({ status: 'DRAFT' } as never);
+    vi.spyOn(emailCampaignApi, 'approve').mockRejectedValue(new Error('changed'));
+    const start = vi.spyOn(emailCampaignApi, 'start').mockResolvedValue({} as never);
+    await expect(approveAndStart('c1', 'old')).rejects.toThrow();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('lists what waits today', () => {
+    const items = todayItems(2, [
+      { id: '1', name: 'A', status: 'PAUSED', sendStats: { today: 0 } },
+      { id: '2', name: 'B', status: 'COMPLETED', sendStats: { today: 0 } }
+    ] as never);
+    expect(items.map((i) => i.href)).toEqual(['/campaigns?tab=replies', '/campaigns/1']);
+    expect(todayItems(0, [])).toEqual([]);
+  });
+
+  it('country picker shows names and keeps an unknown saved value', () => {
+    const html = renderToStaticMarkup(<CountrySelect id="c" value="Xland" onChange={() => {}} emptyLabel="-" />);
+    expect(html).toContain('>Bangladesh<');
+    expect(html).toContain('value="Xland" selected=""');
+  });
+});

@@ -237,4 +237,31 @@ describe('Own contact lists: manual add and CSV import', () => {
     expect(report.created).toBe(1);
     expect(report.rejected).toEqual([{ row: 2, reason: 'NO_MAIL_SERVER' }]);
   });
+
+  it('simple list: emails alone are enough, country names work, contacts already in the CRM are returned', async () => {
+    const send = (csv: string, dryRun = false) =>
+      request(app).post('/api/v1/leads/import').set('Cookie', adminCookie).send({ csv, defaultCountry: 'DE', sourceNote: 'Easy list', lawfulBasis: 'CONSENT', simpleList: true, dryRun });
+    const first = await send('email\ninfo@easy-one.example\noptout@blocked.example');
+    expect(first.status).toBe(201);
+    expect(first.body.data).toMatchObject({ created: 1, existingLeadIds: [], withoutName: 1, countries: [{ country: 'DE', contacts: 1 }] });
+    expect(first.body.data.rejected).toEqual([{ row: 2, reason: 'SUPPRESSED' }]);
+    const leadId = first.body.data.createdLeadIds[0];
+
+    const second = await send('email,country,name\ninfo@easy-one.example,,\nhi@easy-two.example,France,Two', true);
+    expect(second.body.data).toMatchObject({ created: 1, existingLeadIds: [leadId], withoutName: 0 });
+    expect(second.body.data.countries).toHaveLength(2);
+    expect(await prisma.lead.count({ where: { organizationId: ORG_ID, primaryEmail: 'hi@easy-two.example' } })).toBe(0);
+  });
+
+  it('corrects the country of a contact, with an audit entry; the code must be valid', async () => {
+    const lead = await prisma.lead.findFirstOrThrow({ where: { organizationId: ORG_ID, primaryEmail: 'info@easy-one.example' } });
+    const patch = (country: string, cookie = adminCookie) => request(app).patch(`/api/v1/leads/${lead.id}`).set('Cookie', cookie).send({ country });
+    expect((await patch('Bangladesh')).status).toBe(422);
+    expect((await patch('BD', viewerCookie)).status).toBe(403);
+    const res = await patch('bd');
+    expect(res.status).toBe(200);
+    expect(res.body.data.country).toBe('BD');
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { organizationId: ORG_ID, entityId: lead.id, action: 'lead.updated' } });
+    expect(audit).toMatchObject({ before: { country: 'DE' }, after: { country: 'BD' } });
+  });
 });
