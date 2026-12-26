@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createEmailCampaignSchema, type LeadImportReport } from '@leadmate/shared';
 import { findUnknownTemplateVariables } from '@leadmate/core';
 import { EasyEmailWizard, ListSummary, ReviewStep } from '../components/easy/easy-email-wizard';
+import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from '../components/easy/ai-draft-panel';
+import { ApiClientError } from '../lib/api-client';
 import { todayItems } from '../components/dashboard/easy-home';
 import { CountrySelect } from '../components/country-select';
 import { emailCampaignApi } from '../lib/email-campaign-api';
@@ -13,6 +15,7 @@ import {
   approveAndStart,
   buildCampaignForm,
   decodeListFile,
+  errorBn,
   mergeListReports,
   unfilledParts,
   type EasyEmail,
@@ -22,7 +25,7 @@ import {
 const report = (over: Partial<LeadImportReport>): LeadImportReport => ({
   dryRun: false, totalRows: 0, created: 0, createdLeadIds: [], existingLeadIds: [], countries: [], withoutName: 0, duplicates: [], rejected: [], columns: {}, ...over
 });
-const email: EasyEmail = { subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
+const email: EasyEmail = { productId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
 
 const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
   ({
@@ -116,6 +119,28 @@ describe('Easy email', () => {
     const start = vi.spyOn(emailCampaignApi, 'start').mockResolvedValue({} as never);
     await expect(approveAndStart('c1', 'old')).rejects.toThrow();
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('AI draft: needs a product, and suggests the language of the country', () => {
+    const panel = (state: Partial<AiDraftState>, countries = ['DE']) =>
+      renderToStaticMarkup(<AiDraftPanel state={{ ...EMPTY_AI_DRAFT, ...state }} onState={() => {}} countries={countries} useContactName hasOwnText={false} onDraft={() => {}} />);
+    const off = /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*AI দিয়ে লেখান/;
+    expect(panel({})).toMatch(off);
+    expect(panel({ other: true, productName: ' ' })).toMatch(off);
+    expect(panel({ other: true, productName: 'Lamp' })).not.toMatch(off);
+    expect(panel({ productId: 'p1' })).not.toMatch(off);
+    expect(panel({})).toContain('value="de" selected=""');
+    expect(panel({}, ['DE', 'FR'])).toContain('value="en" selected=""');
+    expect(panel({ language: 'fr' })).toContain('value="fr" selected=""');
+  });
+
+  it('AI draft: shows the Bangla meaning and what to check', () => {
+    const html = renderToStaticMarkup(<AiDraftNotes draft={{ subject: 's', body: 'b', reminder: 'r', meaningBn: 'বাতির কথা', warnings: [{ code: 'UNKNOWN_AMOUNT', value: '50%' }] }} />);
+    expect(html).toContain('বাতির কথা');
+    expect(html).toContain('50%');
+    expect(errorBn(new ApiClientError('CONFLICT', 'AI is not set up (Settings → AI Models)', 409))).toContain('Gemini key');
+    expect(errorBn(new ApiClientError('EXTERNAL_SERVICE_ERROR', 'The AI could not write a draft this time. Try again.', 502))).toContain('আবার চাপুন');
+    expect(buildCampaignForm({ ...email, productId: 'p1' }, ['DE'], 'CONSENT', new Date()).productId).toBe('p1');
   });
 
   it('lists what waits today', () => {

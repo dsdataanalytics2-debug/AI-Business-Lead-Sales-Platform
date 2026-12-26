@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { Permissions } from '@leadmate/shared';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/rbac.js';
-import { campaignExportRateLimiter } from '../middleware/rate-limiter.js';
+import { campaignEmailDraftRateLimiter, campaignExportRateLimiter } from '../middleware/rate-limiter.js';
 import { emailCampaignController as c } from '../controllers/email-campaign.controller.js';
 
 export const emailCampaignRouter = Router();
@@ -15,6 +15,8 @@ const manage = [requireAuth, requirePermission(Permissions.CAMPAIGNS_MANAGE)];
 
 emailCampaignRouter.get('/', ...manage, c.list);
 emailCampaignRouter.post('/', ...manage, c.create);
+// Text only: nothing is saved or sent.
+emailCampaignRouter.post('/ai-draft', ...manage, campaignEmailDraftRateLimiter, c.aiDraft);
 emailCampaignRouter.get('/:id', ...manage, c.get);
 emailCampaignRouter.patch('/:id', ...manage, c.update);
 emailCampaignRouter.get('/:id/recipients', ...manage, c.listRecipients);

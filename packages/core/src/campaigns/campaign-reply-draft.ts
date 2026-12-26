@@ -93,21 +93,25 @@ Return JSON: {"body": "the email text", "missingFacts": ["question we could not 
 `.trim();
 }
 
-const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
+const URL_RE = /(?:https?:\/\/|\bwww\.)[^\s<>"')\]]+/gi;
 const MONEY_RE =
   /(?:[€$£৳]\s?\d[\d.,]*|\d[\d.,]*\s?(?:€|\$|£|৳|%|(?:EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|BDT|euros?|pounds?|dollars?|percent|prozent)\b))/gi;
+
+export const findLinks = (text: string): string[] => (text.match(URL_RE) ?? []).map((l) => l.replace(/[.,;:!?]+$/, ''));
+export const findAmounts = (text: string): string[] => text.match(MONEY_RE) ?? [];
+
 const digits = (s: string) => s.replace(/[^\d]/g, '');
 
 /** Things the approver should look at before sending. Empty means nothing stood out. */
 export function checkReplyDraft(body: string, facts: ReplyDraftFacts, missingFacts: readonly string[] = []): string[] {
   const warnings = missingFacts.map((m) => `The AI had no information for: ${m}`);
   const allowed = facts.demo?.url.replace(/\/+$/, '');
-  for (const raw of new Set(body.match(URL_RE) ?? [])) {
-    const url = raw.replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
+  for (const raw of new Set(findLinks(body))) {
+    const url = raw.replace(/\/+$/, '');
     if (url !== allowed) warnings.push(`Check this link, it is not our demo link: ${url.slice(0, 200)}`);
   }
   const price = facts.product?.price ? String(Number(facts.product.price)) : null;
-  for (const amount of new Set(body.match(MONEY_RE) ?? [])) {
+  for (const amount of new Set(findAmounts(body))) {
     const plain = digits(amount.replace(/[.,]00\b/, ''));
     if (!price || plain !== digits(price)) warnings.push(`Check this amount, it is not in the product record: ${amount.trim()}`);
   }

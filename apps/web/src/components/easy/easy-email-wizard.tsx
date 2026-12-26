@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, FileUp, Loader2, Send } from 'lucide-react';
 import { findEmails, splitContactList } from '@leadmate/shared';
 import { CountrySelect } from '@/components/country-select';
+import { AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from './ai-draft-panel';
 import {
   BLOCK_REASON_BN,
   DEFAULT_REMINDER,
@@ -130,6 +131,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
   const [checked, setChecked] = useState<ListResult | null>(null);
   const [countries, setCountries] = useState<string[]>([]);
   // Step 2
+  const [ai, setAi] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [withReminder, setWithReminder] = useState(false);
@@ -218,6 +220,12 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
   const missing = unfilledParts(subject, body, withReminder ? reminder : '');
   const usesName = /\{\{\s*business_name/.test(subject + body + (withReminder ? reminder : ''));
 
+  /** The text is something the person typed or changed, not an untouched sample or AI draft. */
+  const hasOwnText =
+    Boolean(subject || body) &&
+    !EASY_TEMPLATES.some((x) => x.subject === subject && x.body === body) &&
+    !(ai.draft?.subject === subject && ai.draft.body === body);
+
   const prepare = () =>
     run(async () => {
       let ids = savedIds;
@@ -225,7 +233,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
         ids = (await processList(list(), true, showProgress)).leadIds;
         setSavedIds(ids);
       }
-      const email: EasyEmail = { subject, body, reminder: withReminder ? reminder : null, when, perDay };
+      const email: EasyEmail = { productId: ai.productId || null, subject, body, reminder: withReminder ? reminder : null, when, perDay };
       const form = buildCampaignForm(email, countries, basis as EasyBasis, new Date());
       setReady(await prepareCampaign(campaignId, form, ids, setCampaignId));
       setConfirmed(false);
@@ -357,8 +365,20 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
 
       {step === 2 && (
         <section className={card}>
+          <AiDraftPanel
+            state={ai}
+            onState={setAi}
+            countries={countries}
+            useContactName={checked?.withoutName === 0}
+            hasOwnText={hasOwnText}
+            onDraft={(draft) => {
+              setSubject(draft.subject);
+              setBody(draft.body);
+              setReminder(draft.reminder);
+            }}
+          />
           <div>
-            <p className={question}>কী ধরনের email?</p>
+            <p className={question}>অথবা নিজে লিখুন</p>
             <div className="flex flex-wrap gap-2">
               {EASY_TEMPLATES.map((t) => (
                 <button
@@ -366,10 +386,11 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
                   type="button"
                   className={secondary}
                   onClick={() => {
-                    const own = (subject || body) && !EASY_TEMPLATES.some((x) => x.subject === subject && x.body === body);
-                    if (own && !window.confirm('আপনার লেখা মুছে এই নমুনা বসবে। ঠিক আছে?')) return;
+                    if (hasOwnText && !window.confirm('আপনার লেখা মুছে এই নমুনা বসবে। ঠিক আছে?')) return;
                     setSubject(t.subject);
                     setBody(t.body);
+                    setReminder(DEFAULT_REMINDER);
+                    setAi({ ...ai, draft: null });
                   }}
                 >
                   {t.label}
