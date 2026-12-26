@@ -15,6 +15,7 @@ const manage = [requireAuth, requirePermission(Permissions.CAMPAIGNS_MANAGE)];
 
 emailCampaignRouter.get('/', ...manage, c.list);
 emailCampaignRouter.post('/', ...manage, c.create);
+emailCampaignRouter.get('/sender-status', ...manage, c.senderStatus);
 // Text only: nothing is saved or sent.
 emailCampaignRouter.post('/ai-draft', ...manage, campaignEmailDraftRateLimiter, c.aiDraft);
 emailCampaignRouter.get('/:id', ...manage, c.get);

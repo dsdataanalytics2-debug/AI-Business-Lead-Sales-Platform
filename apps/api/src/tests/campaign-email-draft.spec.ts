@@ -5,6 +5,7 @@ import prisma, { Role } from '@leadmate/db';
 import { ensureTestDatabase } from '@leadmate/db/test-guard';
 import { AIAuthError, AIQuotaError } from '@leadmate/ai';
 import { campaignEmailDraftSchema } from '@leadmate/shared';
+import { getCampaignSenderStatus, closeCampaignSenderStatus } from '../services/campaign-sender-status.service.js';
 import { createApp } from '../app.js';
 import { CampaignEmailDraftService } from '../services/campaign-email-draft.service.js';
 import { hashSessionToken } from '../lib/crypto.js';
@@ -54,6 +55,7 @@ describe('AI campaign email draft', () => {
   });
 
   afterAll(async () => {
+    await closeCampaignSenderStatus();
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
     await cleanup();
@@ -116,6 +118,19 @@ describe('AI campaign email draft', () => {
 
   it('does not use a product of another organization', async () => {
     await expect(failing(new Error('not reached')).draft(input({ productId: foreignProductId }), { organizationId: ORG_ID, userId })).rejects.toThrow('Product not found');
+  });
+
+  it('tells whether campaign emails are going out', async () => {
+    expect(await getCampaignSenderStatus(async () => 'ON')).toBe('RUNNING');
+    expect(await getCampaignSenderStatus(async () => 'OFF')).toBe('SWITCHED_OFF');
+    expect(await getCampaignSenderStatus(async () => null)).toBe('SENDER_DOWN');
+    expect(await getCampaignSenderStatus(async () => Promise.reject(new Error('down')))).toBe('REDIS_DOWN');
+    const url = '/api/v1/email-campaigns/sender-status';
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await request(app).get(url).set('Cookie', cookie('viewer'))).status).toBe(403);
+    const res = await request(app).get(url).set('Cookie', cookie('manager'));
+    expect(res.status).toBe(200);
+    expect(['RUNNING', 'SWITCHED_OFF', 'SENDER_DOWN', 'REDIS_DOWN']).toContain(res.body.data.status);
   });
 
   it('says what went wrong with the AI', async () => {

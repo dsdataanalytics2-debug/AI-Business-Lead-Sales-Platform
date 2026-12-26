@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BarChart3, Inbox, Send, Users } from 'lucide-react';
 import { EmailCampaignStatus, type EmailCampaignDto } from '@leadmate/shared';
+import { SenderWarning } from '@/components/easy/sender-warning';
 import { campaignReplyApi } from '@/lib/campaign-reply-api';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
 import { bnNumber } from '@/lib/easy-email';
@@ -48,6 +49,7 @@ export function EasyHome() {
 
   return (
     <section lang="bn" aria-label="প্রতিদিনের কাজ" className="space-y-4">
+      <SenderWarning />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {ACTIONS.map((a) => (
           <Link

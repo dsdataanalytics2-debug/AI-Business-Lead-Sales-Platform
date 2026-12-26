@@ -11,6 +11,7 @@ import {
   pauseEmailCampaignSchema
 } from '@leadmate/shared';
 import { campaignEmailDraftService } from '../services/campaign-email-draft.service.js';
+import { getCampaignSenderStatus } from '../services/campaign-sender-status.service.js';
 import { emailCampaignReportService } from '../services/email-campaign-report.service.js';
 import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
 
@@ -39,6 +40,10 @@ export const emailCampaignController = {
   create: wrap(async (req, res) => {
     const input = createEmailCampaignSchema.parse(req.body);
     res.status(201).json({ data: await emailCampaignService.create(input, ctx(req)) });
+  }),
+
+  senderStatus: wrap(async (_req, res) => {
+    res.status(200).json({ data: { status: await getCampaignSenderStatus() } });
   }),
 
   aiDraft: wrap(async (req, res) => {

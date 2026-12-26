@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Megaphone, Mail, FileText, Inbox } from 'lucide-react';
+import { SenderWarning } from '@/components/easy/sender-warning';
 import { AppShell } from '@/components/layout/app-shell';
 import { EmailCampaignList } from '@/components/campaigns/email-campaign-list';
 import { CampaignRepliesInbox } from '@/components/campaigns/campaign-replies-inbox';
@@ -27,6 +28,7 @@ export default function CampaignsPage() {
 
   return (
     <AppShell>
+      <SenderWarning />
       <div className="space-y-6">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400">

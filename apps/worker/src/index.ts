@@ -29,6 +29,7 @@ import {
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
 import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
+import { startSenderHeartbeat, waitForRedis } from './config/sender-heartbeat.js';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
 
@@ -50,21 +51,24 @@ export {
 async function startWorker() {
   logger.info({ prefix: REDIS_PREFIX }, 'Starting LeadMate Worker service...');
 
-  // Fail-fast check on startup for Redis connectivity
-  const probe = new Redis(REDIS_URL, {
-    maxRetriesPerRequest: null,
-    connectTimeout: 5000,
-    retryStrategy: () => null
+  // Nothing can be sent without Redis: say so clearly and start as soon as it answers.
+  await waitForRedis({
+    ping: async () => {
+      const probe = new Redis(REDIS_URL, { maxRetriesPerRequest: null, connectTimeout: 5000, retryStrategy: () => null });
+      probe.on('error', () => undefined); // ping() rejects with the reason.
+      try {
+        await probe.ping();
+      } finally {
+        probe.disconnect();
+      }
+    },
+    onUnavailable: (err, attempt) => {
+      if (attempt === 1 || attempt % 12 === 0) {
+        logger.error({ error: err.message, attempt }, 'Redis is not reachable: NO EMAIL IS SENT until it is started. Trying again every 5 seconds.');
+      }
+    }
   });
-
-  try {
-    const ping = await probe.ping();
-    logger.info({ ping }, 'Redis connectivity verified at startup');
-    await probe.quit();
-  } catch (err) {
-    logger.fatal({ error: (err as Error).message }, 'Fatal: Redis unreachable at worker startup. Exiting.');
-    process.exit(1);
-  }
+  logger.info('Redis connectivity verified at startup');
 
   logger.info(
     { workerPid: process.pid, queues: ['maintenance', 'outreach-delivery'] },
@@ -136,9 +140,16 @@ async function startWorker() {
     logger.info('Campaign sending is off (CAMPAIGN_SENDING_ENABLED is not true)');
   }
 
+  const stopHeartbeat = startSenderHeartbeat({
+    redis: createRedisConnection({ name: 'sender-heartbeat' }),
+    prefix: REDIS_PREFIX,
+    sendingEnabled: workerEnv.CAMPAIGN_SENDING_ENABLED
+  });
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down worker gracefully...');
     try {
+      stopHeartbeat();
       stopBouncePoller?.();
       stopCampaignScheduler?.();
       await campaignSendWorker?.close();

@@ -383,3 +383,8 @@ export interface EmailCampaignTimelineDto {
   status: string;
   events: { type: EmailCampaignTimelineType; at: string | Date; title: string; detail: string | null }[];
 }
+
+/** The worker writes this key every few seconds; when it is gone, nobody is sending. */
+export const SENDER_HEARTBEAT = { KEY: 'campaign-sender:heartbeat', INTERVAL_MS: 15_000, TTL_SECONDS: 45 } as const;
+export type SenderHeartbeatValue = 'ON' | 'OFF';
+export type CampaignSenderStatus = 'RUNNING' | 'SENDER_DOWN' | 'REDIS_DOWN' | 'SWITCHED_OFF';

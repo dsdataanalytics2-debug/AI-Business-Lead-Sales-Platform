@@ -44,7 +44,7 @@ Replace every `pnpm ...` command in any doc with the matching `npm run ...` comm
 - BullMQ requirements — **verify in the current BullMQ docs** and follow them: connection options for workers (e.g. `maxRetriesPerRequest: null`), recommended Redis `maxmemory-policy` (`noeviction`), and the minimum supported Redis version.
 - Use a key prefix (`REDIS_KEY_PREFIX=leadmate`) for all keys/queues.
 - Dev uses Redis DB index 0; tests use a separate URL (`REDIS_URL_TEST`, DB index 1) and clean only their own prefix.
-- API and worker **fail fast** with a clear message if Redis is unreachable at startup.
+- If Redis is unreachable at startup, the worker says so clearly and keeps trying until it answers (changed 2026-12-26 at the owner's request; before, it stopped). The app shows a warning while campaign emails are not going out.
 
 ## 4. PostgreSQL (no Docker)
 

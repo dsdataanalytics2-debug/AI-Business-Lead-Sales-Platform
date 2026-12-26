@@ -1,5 +1,6 @@
 import type {
   CampaignEmailDraftDto,
+  CampaignSenderStatus,
   DraftLanguage,
   EmailCampaignDto,
   EmailCampaignRecipientDto,
@@ -50,6 +51,7 @@ const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export const emailCampaignApi = {
   list: () => request<EmailCampaignDto[]>(base),
+  senderStatus: () => request<{ status: CampaignSenderStatus }>(`${base}/sender-status`),
   aiDraft: (form: CampaignDraftForm) => request<CampaignEmailDraftDto>(`${base}/ai-draft`, { method: 'POST', body: JSON.stringify(form) }),
   get: (id: string) => request<EmailCampaignDto>(one(id)),
   create: (form: EmailCampaignForm) => request<EmailCampaignDto>(base, { method: 'POST', body: JSON.stringify(form) }),

@@ -5,6 +5,7 @@ import { createEmailCampaignSchema, type LeadImportReport } from '@leadmate/shar
 import { findUnknownTemplateVariables } from '@leadmate/core';
 import { EasyEmailWizard, ListSummary, ReviewStep } from '../components/easy/easy-email-wizard';
 import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, chooseSubject, type AiDraftState } from '../components/easy/ai-draft-panel';
+import { SenderWarningBox } from '../components/easy/sender-warning';
 import { ApiClientError } from '../lib/api-client';
 import { todayItems } from '../components/dashboard/easy-home';
 import { CountrySelect } from '../components/country-select';
@@ -154,6 +155,13 @@ describe('Easy email', () => {
     expect(errorBn(new ApiClientError('CONFLICT', 'AI is not set up (Settings → AI Models)', 409))).toContain('Gemini key');
     expect(errorBn(new ApiClientError('EXTERNAL_SERVICE_ERROR', 'The AI could not write a draft this time. Try again.', 502))).toContain('আবার চাপুন');
     expect(buildCampaignForm({ ...email, productId: 'p1' }, ['DE'], 'CONSENT', new Date()).productId).toBe('p1');
+  });
+
+  it('warns only while emails are not going out', () => {
+    const box = (status: React.ComponentProps<typeof SenderWarningBox>['status']) => renderToStaticMarkup(<SenderWarningBox status={status} />);
+    expect(box(null) + box('RUNNING')).toBe('');
+    expect(box('REDIS_DOWN')).toContain('Start-Service Memurai');
+    for (const s of ['REDIS_DOWN', 'SENDER_DOWN', 'SWITCHED_OFF'] as const) expect(box(s)).toContain('এখন কোনো email যাচ্ছে না');
   });
 
   it('lists what waits today', () => {
