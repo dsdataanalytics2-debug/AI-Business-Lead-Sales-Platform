@@ -29,6 +29,7 @@ import {
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
 import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
+import { isPublicUrl } from './config/public-url.js';
 import { startSenderHeartbeat, waitForRedis } from './config/sender-heartbeat.js';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
@@ -103,15 +104,17 @@ async function startWorker() {
       (workerEnv.OUTREACH_EMAIL_PROVIDER === 'resend' ? workerEnv.RESEND_FROM_EMAIL : undefined) ??
       'mock-sender@leadmate.local';
     const emailProvider = resolveCampaignEmailProvider();
+    const trackingUrl = isPublicUrl(workerEnv.PUBLIC_API_URL) ? workerEnv.PUBLIC_API_URL : null;
+    if (!trackingUrl) logger.warn('PUBLIC_API_URL is not a public address: links are sent as written and clicks are not counted.');
     campaignSendQueue = createCampaignSendQueue();
     campaignSendWorker = createCampaignSendWorker({
       sender: new CampaignMessageSender({
         provider: emailProvider,
         sesMessageIdDomain: sesMessageIdDomain(workerEnv.SMTP_HOST),
-        ...(workerEnv.PUBLIC_API_URL && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
+        ...(trackingUrl && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
           ? {
               linkTracking: {
-                baseUrl: workerEnv.PUBLIC_API_URL,
+                baseUrl: trackingUrl,
                 secret: deriveCampaignClickSecret(workerEnv.UNSUBSCRIBE_TOKEN_SECRET)
               }
             }

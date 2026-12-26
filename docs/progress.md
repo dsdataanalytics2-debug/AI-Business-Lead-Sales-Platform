@@ -12,6 +12,7 @@
 - The worker now waits for Redis and starts sending by itself. It writes a heartbeat (45 s expiry); `GET /api/v1/email-campaigns/sender-status` reads it, and the dashboard, `/send` and the campaign pages show a red box with what to do while emails are not going out.
 - Verified in Chrome with a separate Redis: campaign started while Redis was down, Redis started, emails went out by themselves and the warning disappeared.
 
+- Tracked links are used only when `PUBLIC_API_URL` is an address customers can open; on a developer machine the real link is sent and clicks are not counted (the 6 emails before this fix carried links that open only on this computer). The unsubscribe link in the footer still needs the public address: deploy before emailing real customers.
 - Office hours follow the working week of the country (Sunday to Thursday in Bangladesh and others; it was Monday to Friday everywhere). `/send` and the dashboard say when waiting emails go out. Cause: a campaign started on a Saturday looked broken.
 
 ## Earlier session (2026-12-25 — easy email page)

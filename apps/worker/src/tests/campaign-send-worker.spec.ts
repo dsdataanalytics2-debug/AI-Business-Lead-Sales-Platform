@@ -6,6 +6,7 @@ import {
   startCampaignSchedulerLoop,
   createCampaignTick
 } from '../workers/campaign-send.worker.js';
+import { isPublicUrl } from '../config/public-url.js';
 import { startSenderHeartbeat, waitForRedis } from '../config/sender-heartbeat.js';
 import { outreachDeliveryWorker } from '../workers/outreach-delivery.worker.js';
 
@@ -70,6 +71,13 @@ describe('campaign send worker (M10 step C)', () => {
     free();
     expect(ticks).toBe(1);
     expect(released).toEqual(['lock']);
+  });
+
+  it('tracks links only through an address customers can open', () => {
+    for (const url of ['https://app.zerox.example', 'http://191.215.55.212:4000', 'https://10.example.com']) expect(isPublicUrl(url)).toBe(true);
+    for (const url of [undefined, '', 'nonsense', 'ftp://a.example', 'http://localhost:4000', 'http://127.0.0.1:4000', 'http://192.168.0.5', 'http://172.20.1.1', 'http://10.0.0.2', 'http://[::1]:4000', 'http://pc.local']) {
+      expect(isPublicUrl(url)).toBe(false);
+    }
   });
 
   it('waits for Redis instead of stopping, and reports every failed try', async () => {
