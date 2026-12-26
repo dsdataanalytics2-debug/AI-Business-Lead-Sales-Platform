@@ -21,6 +21,7 @@ import {
   sendTimes,
   mergeListReports,
   unfilledParts,
+  withPdfLine,
   type EasyEmail,
   type ReadyToSend
 } from '../lib/easy-email';
@@ -28,7 +29,7 @@ import {
 const report = (over: Partial<LeadImportReport>): LeadImportReport => ({
   dryRun: false, totalRows: 0, created: 0, createdLeadIds: [], existingLeadIds: [], countries: [], withoutName: 0, duplicates: [], rejected: [], columns: {}, ...over
 });
-const email: EasyEmail = { productId: null, demoLibraryItemId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
+const email: EasyEmail = { productId: null, demoLibraryItemId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, fileId: null, when: 'OFFICE_HOURS', perDay: 50 };
 
 const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
   ({
@@ -43,6 +44,22 @@ const review = (props: Partial<React.ComponentProps<typeof ReviewStep>>) =>
 
 describe('Easy email', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('puts the PDF link before the closing lines, once, and only when a PDF is chosen', () => {
+    expect(withPdfLine('Hello\n\nBest\n{{sender_name}}')).toBe('Hello\n\nPDF: {{pdf_link}}\n\nBest\n{{sender_name}}');
+    expect(withPdfLine('Hello')).toBe('Hello\n\nPDF: {{pdf_link}}');
+    expect(withPdfLine('See {{pdf_link}} now')).toBe('See {{pdf_link}} now');
+    const form = (fileId: string | null) => buildCampaignForm({ ...email, fileId }, ['BD'], 'CONSENT', new Date());
+    expect(form('f1')).toMatchObject({ fileId: 'f1', trackOpens: true, steps: [{ bodyTemplate: 'Text\n\nPDF: {{pdf_link}}' }] });
+    expect(form(null).steps[0].bodyTemplate).toBe('Text');
+  });
+
+  it('explains that a PDF needs the app to be online', () => {
+    const r = ready({ blocked: {} });
+    const html = review({ ready: { ...r, review: { ...r.review, canApprove: false, problems: ['The PDF cannot be sent yet: (PUBLIC_API_URL)'] } } });
+    expect(html).toContain('app online না হলে customer PDF-টা খুলতে পারবেন না');
+    expect(html).not.toContain('কেউ email পাওয়ার মতো অবস্থায় নেই');
+  });
 
   it('starts with the list and cannot go on before a list and its origin are given', () => {
     const html = renderToStaticMarkup(<EasyEmailWizard canSend />);

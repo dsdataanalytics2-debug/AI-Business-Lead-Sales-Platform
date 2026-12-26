@@ -28,8 +28,7 @@ import {
   resolveCampaignEmailProvider,
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
-import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
-import { isPublicUrl } from './config/public-url.js';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, isPublicUrl, sesMessageIdDomain } from '@leadmate/core';
 import { startSenderHeartbeat, waitForRedis } from './config/sender-heartbeat.js';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
@@ -105,7 +104,7 @@ async function startWorker() {
       'mock-sender@leadmate.local';
     const emailProvider = resolveCampaignEmailProvider();
     const trackingUrl = isPublicUrl(workerEnv.PUBLIC_API_URL) ? workerEnv.PUBLIC_API_URL : null;
-    if (!trackingUrl) logger.warn('PUBLIC_API_URL is not a public address: links are sent as written and clicks are not counted.');
+    if (!trackingUrl) logger.warn('PUBLIC_API_URL is not a public address: links are sent as written; clicks, opens and PDF views are not counted, and campaigns with a PDF link cannot be sent.');
     campaignSendQueue = createCampaignSendQueue();
     campaignSendWorker = createCampaignSendWorker({
       sender: new CampaignMessageSender({

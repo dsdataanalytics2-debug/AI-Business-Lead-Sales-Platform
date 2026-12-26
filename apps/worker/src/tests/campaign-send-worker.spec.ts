@@ -6,7 +6,7 @@ import {
   startCampaignSchedulerLoop,
   createCampaignTick
 } from '../workers/campaign-send.worker.js';
-import { isPublicUrl } from '../config/public-url.js';
+import { isPublicUrl } from '@leadmate/core';
 import { startSenderHeartbeat, waitForRedis } from '../config/sender-heartbeat.js';
 import { outreachDeliveryWorker } from '../workers/outreach-delivery.worker.js';
 

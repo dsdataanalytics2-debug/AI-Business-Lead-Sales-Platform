@@ -8,7 +8,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, FileUp, Loader2, Send } from 'lucide-react';
-import { findEmails, splitContactList } from '@leadmate/shared';
+import { findEmails, splitContactList, type EmailCampaignFileDto } from '@leadmate/shared';
+import { PdfPicker } from '@/components/campaigns/pdf-picker';
 import { CountrySelect } from '@/components/country-select';
 import { AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from './ai-draft-panel';
 import {
@@ -136,6 +137,8 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
   const [ai, setAi] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [pdf, setPdf] = useState<EmailCampaignFileDto | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [withReminder, setWithReminder] = useState(false);
   const [reminder, setReminder] = useState(DEFAULT_REMINDER);
   const [when, setWhen] = useState<EasyEmail['when']>('OFFICE_HOURS');
@@ -220,6 +223,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
     });
 
   const missing = unfilledParts(subject, body, withReminder ? reminder : '');
+  const pdfMissing = !pdf && /\{\{\s*pdf_link/i.test(subject + body + (withReminder ? reminder : ''));
   const usesName = /\{\{\s*business_name/.test(subject + body + (withReminder ? reminder : ''));
 
   /** The text is something the person typed or changed, not an untouched sample or AI draft. */
@@ -235,7 +239,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
         ids = (await processList(list(), true, showProgress)).leadIds;
         setSavedIds(ids);
       }
-      const email: EasyEmail = { productId: ai.productId || null, demoLibraryItemId: ai.demoId || null, subject, body, reminder: withReminder ? reminder : null, when, perDay };
+      const email: EasyEmail = { productId: ai.productId || null, demoLibraryItemId: ai.demoId || null, subject, body, reminder: withReminder ? reminder : null, fileId: pdf?.id ?? null, when, perDay };
       const form = buildCampaignForm(email, countries, basis as EasyBasis, new Date());
       setReady(await prepareCampaign(campaignId, form, ids, setCampaignId));
       setConfirmed(false);
@@ -424,6 +428,15 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
               </p>
             )}
           </div>
+          <div className="text-base">
+            <p className={question}>PDF দিতে চান? (না দিলেও হবে)</p>
+            <PdfPicker lang="bn" file={pdf} onFile={setPdf} onBusy={setPdfBusy} disabled={busy} />
+            <p className="text-sm text-slate-400 mt-1">
+              {pdf
+                ? 'Email-এর শেষের দিকে "PDF:" লিখে link নিজে থেকেই বসবে। অন্য জায়গায় চাইলে সেখানে {{pdf_link}} লিখুন।'
+                : 'যেমন price list বা brochure। Customer link চাপলে PDF খুলবে, আর কে দেখলেন তা report-এ আসবে।'}
+            </p>
+          </div>
           <div className="space-y-2">
             <label className={choice(withReminder)}>
               <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0" checked={withReminder} onChange={(e) => setWithReminder(e.target.checked)} />
@@ -460,12 +473,13 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
             <p className="text-sm text-slate-400 mt-1">বেশি বাছলেও app প্রথম সপ্তাহে দিনে ৫০টা, তারপর আস্তে আস্তে বাড়ায়, যাতে email spam-এ না যায়।</p>
           </div>
           {missing.length > 0 && <p className="text-base text-amber-200">এখনো লেখা বাকি: {missing.join(', ')}</p>}
+          {pdfMissing && <p className="text-base text-amber-200">লেখায় {'{{pdf_link}}'} আছে, কিন্তু PDF দেওয়া হয়নি। PDF দিন, নয়তো ওটা মুছে দিন।</p>}
           {error && <Problem text={error} />}
           <div className="flex justify-between gap-3">
             <button type="button" className={secondary} disabled={busy} onClick={() => setStep(1)}>
               <ArrowLeft className="w-5 h-5" /> পেছনে
             </button>
-            <button type="button" className={primary} disabled={busy || !subject.trim() || !body.trim() || (withReminder && !reminder.trim()) || missing.length > 0} onClick={prepare}>
+            <button type="button" className={primary} disabled={busy || !subject.trim() || !body.trim() || (withReminder && !reminder.trim()) || missing.length > 0 || pdfMissing || pdfBusy} onClick={prepare}>
               {busy && <Loader2 className="w-5 h-5 animate-spin" />}
               {busy ? (progress ? `তৈরি হচ্ছে ${bnNumber(progress.done)}/${bnNumber(progress.total)}` : 'তৈরি হচ্ছে') : 'পরের ধাপ'}
               {!busy && <ArrowRight className="w-5 h-5" />}
@@ -546,7 +560,15 @@ export function ReviewStep(props: {
         </div>
       )}
 
-      {!canApprove && <Problem text="এখন পাঠানো যাবে না, কারণ কেউ email পাওয়ার মতো অবস্থায় নেই। উপরের কারণগুলো দেখুন, তারপর পেছনে গিয়ে ঠিক করুন।" />}
+      {!canApprove && (
+        <Problem
+          text={
+            ready.review.problems.some((p) => /PUBLIC_API_URL/.test(p))
+              ? 'PDF দিয়ে এখন পাঠানো যাবে না: app online না হলে customer PDF-টা খুলতে পারবেন না। পেছনে গিয়ে PDF বাদ দিলে এখনই পাঠানো যাবে।'
+              : 'এখন পাঠানো যাবে না, কারণ কেউ email পাওয়ার মতো অবস্থায় নেই। উপরের কারণগুলো দেখুন, তারপর পেছনে গিয়ে ঠিক করুন।'
+          }
+        />
+      )}
       {canApprove && props.canSend && (
         <label className={choice(confirmed)}>
           <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0" checked={confirmed} disabled={busy} onChange={(e) => props.onConfirm(e.target.checked)} />

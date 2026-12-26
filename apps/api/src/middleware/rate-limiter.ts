@@ -266,6 +266,30 @@ export async function campaignClickRateLimiter(req: Request, res: Response, next
 }
 
 /**
+ * Invisible open-counting image: mail providers load it from a few shared addresses for many readers.
+ */
+export async function campaignOpenRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  await applyRateLimit('campaign-open', key, 1200, 60, 'Too many requests. Please try again shortly.', req, res, next);
+}
+
+/**
+ * Public campaign PDF: 60 requests/min per IP.
+ */
+export async function campaignFileRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  await applyRateLimit('campaign-file', key, 60, 60, 'Too many requests. Please try again shortly.', req, res, next);
+}
+
+/**
+ * PDF uploads: 20 per minute per tenant.
+ */
+export async function campaignFileUploadRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('campaign-file-upload', key, 20, 60, 'Too many uploads at once. Please try again in a minute.', req, res, next);
+}
+
+/**
  * AI answers to campaign replies: 20 requests/min per tenant.
  */
 export async function campaignReplyDraftRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {

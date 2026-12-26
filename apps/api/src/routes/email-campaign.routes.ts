@@ -2,11 +2,11 @@
  * M10 Email campaign routes: build, check, approve (step B) and start / pause /
  * resume / cancel (step C). Nothing here sends email: the worker does.
  */
-import { Router } from 'express';
-import { Permissions } from '@leadmate/shared';
+import express, { Router } from 'express';
+import { EMAIL_CAMPAIGN_FILE_MAX_BYTES, Permissions } from '@leadmate/shared';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/rbac.js';
-import { campaignEmailDraftRateLimiter, campaignExportRateLimiter } from '../middleware/rate-limiter.js';
+import { campaignEmailDraftRateLimiter, campaignExportRateLimiter, campaignFileUploadRateLimiter } from '../middleware/rate-limiter.js';
 import { emailCampaignController as c } from '../controllers/email-campaign.controller.js';
 
 export const emailCampaignRouter = Router();
@@ -18,6 +18,10 @@ emailCampaignRouter.post('/', ...manage, c.create);
 emailCampaignRouter.get('/sender-status', ...manage, c.senderStatus);
 // Text only: nothing is saved or sent.
 emailCampaignRouter.post('/ai-draft', ...manage, campaignEmailDraftRateLimiter, c.aiDraft);
+// Opens, clicks, PDF views and replies of all campaigns, compared with the period before.
+emailCampaignRouter.get('/results', ...manage, c.results);
+emailCampaignRouter.post('/files', ...manage, campaignFileUploadRateLimiter, express.raw({ type: 'application/pdf', limit: EMAIL_CAMPAIGN_FILE_MAX_BYTES }), c.uploadFile);
+emailCampaignRouter.get('/files/:fileId', ...manage, c.file);
 emailCampaignRouter.get('/:id', ...manage, c.get);
 emailCampaignRouter.patch('/:id', ...manage, c.update);
 emailCampaignRouter.get('/:id/recipients', ...manage, c.listRecipients);

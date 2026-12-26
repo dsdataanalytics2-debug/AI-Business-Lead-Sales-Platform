@@ -7,6 +7,12 @@
 - Verified: typecheck; all 186 test files / 2796 tests; web build; the flow in Chrome with a stand-in for Gemini and mail caught locally.
 - Follow-up (2026-12-26): demos from the Demo Library can be chosen in the same list; the demo link is filled in and the demo is set on the campaign. A link typed by hand is never overwritten. Real Gemini drafts checked in English, German and Bangla; found and fixed: an invented web address in a subject (now replaced by `[link]`), and a Bangla meaning that was not in Bangla. The Memurai service had stopped again (2 Redis suites failed until it was restarted): campaigns do not send while Redis is down.
 
+## Follow-up (2026-12-26 — opens, link clicks and PDF views)
+
+- Dashboard, Campaigns page and campaign report show opening rate (approximate), link click rate, PDF viewed rate and replies; the overall cards compare 7/30/90 days with the period before. A PDF can be added on `/send` and in the builder.
+- Verified: 2,820 tests, all typechecks, web build; browser run on the test database with a local mail catcher (send, open, PDF, click, report, phone width).
+- Not verified: counting from a real mailbox. It needs a public `PUBLIC_API_URL` in API and worker, so it starts after the deploy; until then the screens say "not counted yet" and a PDF campaign cannot be sent.
+
 ## Follow-up (2026-12-26 — no silent stop of email sending)
 - Cause: the owner started a campaign for 5 contacts while Redis was down; the worker had exited at startup, so nothing was sent and no page said so. After a restart all 5 were sent.
 - The worker now waits for Redis and starts sending by itself. It writes a heartbeat (45 s expiry); `GET /api/v1/email-campaigns/sender-status` reads it, and the dashboard, `/send` and the campaign pages show a red box with what to do while emails are not going out.

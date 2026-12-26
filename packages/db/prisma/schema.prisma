@@ -284,6 +284,7 @@ model Organization {
   emailCampaignRecipients EmailCampaignRecipient[]
   emailCampaignMessages   EmailCampaignMessage[]
   emailCampaignLinks      EmailCampaignLink[]
+  emailCampaignFiles      EmailCampaignFile[]
   emailCampaignReplies    EmailCampaignReply[]
   emailCampaignAnswers    EmailCampaignAnswer[]
 
@@ -321,6 +322,7 @@ model User {
   createdDemoLibraryItems    DemoLibraryItem[]     @relation("DemoLibraryItemCreatedBy")
   createdEmailCampaigns      EmailCampaign[]       @relation("EmailCampaignCreatedBy")
   approvedEmailCampaigns     EmailCampaign[]       @relation("EmailCampaignApprovedBy")
+  emailCampaignFilesUploaded   EmailCampaignFile[]   @relation("EmailCampaignFileUploadedBy")
   emailCampaignAnswersCreated  EmailCampaignAnswer[] @relation("EmailCampaignAnswerCreatedBy")
   emailCampaignAnswersApproved EmailCampaignAnswer[] @relation("EmailCampaignAnswerApprovedBy")
   createdSalesMissions       SalesMission[]        @relation("SalesMissionCreatedBy")
@@ -1211,6 +1213,10 @@ model EmailCampaign {
   pauseReason        String?   @map("pause_reason")
   /// Links in the emails go through a signed redirect so clicks can be counted.
   trackClicks        Boolean   @default(true) @map("track_clicks")
+  /// An invisible image counts opens (never for contacts in the EU/EEA, UK and Switzerland).
+  trackOpens         Boolean   @default(false) @map("track_opens")
+  /// PDF customers open through {{pdf_link}}.
+  fileId             String?   @map("file_id")
   createdByUserId    String?   @map("created_by_user_id")
   approvedByUserId   String?   @map("approved_by_user_id")
   approvedAt         DateTime? @map("approved_at")
@@ -1226,6 +1232,7 @@ model EmailCampaign {
   organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   product         Product?                 @relation(fields: [productId], references: [id], onDelete: SetNull)
   demoLibraryItem DemoLibraryItem?         @relation(fields: [demoLibraryItemId], references: [id], onDelete: SetNull)
+  file            EmailCampaignFile?       @relation(fields: [fileId], references: [id], onDelete: SetNull)
   createdByUser   User?                    @relation("EmailCampaignCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   approvedByUser  User?                    @relation("EmailCampaignApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   steps           EmailCampaignStep[]
@@ -1282,6 +1289,10 @@ model EmailCampaignRecipient {
   finishedAt     DateTime? @map("finished_at")
   clickCount     Int       @default(0) @map("click_count")
   firstClickedAt DateTime? @map("first_clicked_at")
+  openCount      Int       @default(0) @map("open_count")
+  firstOpenedAt  DateTime? @map("first_opened_at")
+  fileViewCount  Int       @default(0) @map("file_view_count")
+  firstFileViewedAt DateTime? @map("first_file_viewed_at")
   repliedAt      DateTime? @map("replied_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
@@ -1329,6 +1340,14 @@ model EmailCampaignMessage {
   complainedAt      DateTime? @map("complained_at")
   clickCount        Int       @default(0) @map("click_count")
   firstClickedAt    DateTime? @map("first_clicked_at")
+  /// The email carried the invisible image, so opens can be counted.
+  opensTracked      Boolean   @default(false) @map("opens_tracked")
+  openCount         Int       @default(0) @map("open_count")
+  firstOpenedAt     DateTime? @map("first_opened_at")
+  /// The email carried a counted PDF link.
+  fileLinked        Boolean   @default(false) @map("file_linked")
+  fileViewCount     Int       @default(0) @map("file_view_count")
+  firstFileViewedAt DateTime? @map("first_file_viewed_at")
   repliedAt         DateTime? @map("replied_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
@@ -1350,6 +1369,25 @@ model EmailCampaignMessage {
 }
 
 /// A link in one sent campaign email. The email carries a signed redirect to it, so clicks are counted.
+/// A PDF for campaigns. Never changed after upload, so an approved campaign keeps its exact file.
+model EmailCampaignFile {
+  id               String   @id @default(uuid())
+  organizationId   String   @map("organization_id")
+  fileName         String   @map("file_name")
+  sizeBytes        Int      @map("size_bytes")
+  sha256           String
+  content          Bytes
+  uploadedByUserId String?  @map("uploaded_by_user_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedByUser User?           @relation("EmailCampaignFileUploadedBy", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  campaigns      EmailCampaign[]
+
+  @@index([organizationId, sha256])
+  @@map("email_campaign_files")
+}
+
 model EmailCampaignLink {
   id             String    @id @default(uuid())
   organizationId String    @map("organization_id")

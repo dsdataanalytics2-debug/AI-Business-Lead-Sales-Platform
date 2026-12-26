@@ -228,8 +228,19 @@ export interface EasyEmail {
   subject: string;
   body: string;
   reminder: string | null;
+  fileId: string | null;
   when: 'OFFICE_HOURS' | 'ANY_TIME';
   perDay: number;
+}
+
+const PDF_FIELD = /\{\{\s*pdf_link\s*(?:\|[^{}]*)?\}\}/i;
+
+/** Puts "PDF: <link>" before the closing lines, unless the person placed it already. */
+export function withPdfLine(body: string): string {
+  if (PDF_FIELD.test(body)) return body;
+  const parts = body.trimEnd().split(/\n[ \t]*\n/);
+  const closing = parts.length > 1 && /\{\{\s*sender_name/i.test(parts[parts.length - 1]!) ? parts.pop() : null;
+  return [...parts, 'PDF: {{pdf_link}}', ...(closing ? [closing] : [])].join('\n\n');
 }
 
 export function buildCampaignForm(email: EasyEmail, countries: readonly string[], basis: EasyBasis, now: Date): EmailCampaignForm {
@@ -243,8 +254,10 @@ export function buildCampaignForm(email: EasyEmail, countries: readonly string[]
     dailyLimit: email.perDay,
     ...sendTimes(email.when, countries),
     trackClicks: true,
+    trackOpens: true,
+    fileId: email.fileId,
     steps: [
-      { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.body },
+      { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.fileId ? withPdfLine(email.body) : email.body },
       ...(email.reminder ? [{ delayDays: 3, subjectTemplate: `Re: ${email.subject}`.slice(0, 200), bodyTemplate: email.reminder }] : [])
     ]
   };

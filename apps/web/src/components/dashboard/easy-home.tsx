@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { BarChart3, Inbox, Send, Users } from 'lucide-react';
 import { EmailCampaignStatus, type EmailCampaignDto } from '@leadmate/shared';
 import { SenderWarning } from '@/components/easy/sender-warning';
+import { EmailResults } from '@/components/campaigns/email-results';
 import { campaignReplyApi } from '@/lib/campaign-reply-api';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
 import { bnNumber, nextOpeningBn } from '@/lib/easy-email';
@@ -13,7 +14,7 @@ import { bnNumber, nextOpeningBn } from '@/lib/easy-email';
 const ACTIONS = [
   { href: '/send', label: 'ইমেইল পাঠান', hint: 'CSV দিন, লিখুন, পাঠান', icon: Send, main: true },
   { href: '/campaigns?tab=replies', label: 'উত্তর দেখুন', hint: 'Customer কী লিখেছেন', icon: Inbox, main: false },
-  { href: '/campaigns', label: 'রিপোর্ট দেখুন', hint: 'কত গেল, কে click করলেন', icon: BarChart3, main: false },
+  { href: '/campaigns', label: 'রিপোর্ট দেখুন', hint: 'কে খুললেন, click করলেন, PDF দেখলেন', icon: BarChart3, main: false },
   { href: '/leads', label: 'Contact দেখুন', hint: 'সব customer-এর তালিকা', icon: Users, main: false }
 ];
 
@@ -83,6 +84,7 @@ export function EasyHome() {
           </ul>
         )}
       </div>
+      <EmailResults />
     </section>
   );
 }

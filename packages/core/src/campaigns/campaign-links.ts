@@ -53,14 +53,14 @@ export interface RewrittenLinks {
 /** Replaces each http(s) URL in a plain-text body with a tracked link. */
 export function rewriteCampaignLinks(
   body: string,
-  options: { baseUrl: string; secret: string; messageId: string }
+  options: { baseUrl: string; secret: string; messageId: string; /** Our own PDF link: counted by itself. */ keepUrl?: string }
 ): RewrittenLinks {
   const base = options.baseUrl.replace(/\/+$/, '');
   const links: { position: number; url: string }[] = [];
   const rewritten = body.replace(URL_RE, (raw) => {
     const trailing = raw.match(TRAILING)?.[0] ?? '';
     const url = trailing ? raw.slice(0, -trailing.length) : raw;
-    if (links.length >= MAX_TRACKED_LINKS || url.length > MAX_URL_LENGTH) return raw;
+    if (url === options.keepUrl || links.length >= MAX_TRACKED_LINKS || url.length > MAX_URL_LENGTH) return raw;
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return raw;

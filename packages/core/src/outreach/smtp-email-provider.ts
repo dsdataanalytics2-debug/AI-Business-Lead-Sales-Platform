@@ -29,6 +29,8 @@ export interface SmtpMessage {
   readonly replyTo?: string;
   readonly subject: string;
   readonly text: string;
+  /** HTML version, only when opens are counted. */
+  readonly html?: string;
   readonly messageId: string;
   readonly inReplyTo?: string;
   readonly references?: string;
@@ -130,9 +132,30 @@ export function threadHeaders(input: Pick<EmailOutreachProviderSendInput, 'inRep
   return { inReplyTo: input.inReplyTo, references: (references.length ? references : [input.inReplyTo]).join(' ') };
 }
 
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The same text as HTML (nothing but line breaks and links is added), with the open-counting image. */
+export function textToHtmlEmail(text: string, pixelUrl: string): string {
+  const html = text
+    .trimEnd()
+    .split(/(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}])/i)
+    .map((part, i) => (i % 2 ? `<a href="${escapeHtml(part)}">${escapeHtml(part)}</a>` : escapeHtml(part)))
+    .join('')
+    .replace(/\n/g, '<br>\n');
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body>
+<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
+${html}
+</div>
+<img src="${escapeHtml(pixelUrl)}" width="1" height="1" alt="" style="display:block;border:0">
+</body></html>
+`;
+}
+
 export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
   public readonly name = SMTP_EMAIL_PROVIDER_NAME;
   public readonly channel = OutreachChannel.EMAIL;
+  public readonly supportsOpenPixel = true;
 
   private readonly config: SmtpEmailProviderConfig;
   private readonly transport: SmtpTransport;
@@ -166,12 +189,14 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
       `You received this email because your business contact is listed with us. To stop receiving emails from us: ${unsubscribeUrl}`
     ].join('\n');
 
+    const text = `${input.body.trimEnd()}\n${footer}\n`;
     return {
       from: name ? `"${name}" <${fromEmail}>` : fromEmail,
       to,
       ...(this.config.replyTo ? { replyTo: this.config.replyTo.trim() } : {}),
       subject: headerSafe(input.subject && input.subject.trim() ? input.subject : 'Hello'),
-      text: `${input.body.trimEnd()}\n${footer}\n`,
+      text,
+      ...(input.openPixelUrl ? { html: textToHtmlEmail(text, input.openPixelUrl) } : {}),
       messageId: `<${input.deliveryId}@${fromDomain}>`,
       ...threadHeaders(input),
       headers: {

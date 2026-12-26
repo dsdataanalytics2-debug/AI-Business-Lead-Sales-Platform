@@ -3,6 +3,8 @@ import type {
   CampaignSenderStatus,
   DraftLanguage,
   EmailCampaignDto,
+  EmailCampaignFileDto,
+  EmailResultsDto,
   EmailCampaignRecipientDto,
   EmailCampaignPreviewDto,
   EmailCampaignReviewDto,
@@ -30,6 +32,8 @@ export interface EmailCampaignForm {
   sendWindowEnd: string;
   sendDays: number[];
   trackClicks: boolean;
+  trackOpens: boolean;
+  fileId: string | null;
   steps: EmailCampaignStepForm[];
 }
 
@@ -51,7 +55,16 @@ const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export const emailCampaignApi = {
   list: () => request<EmailCampaignDto[]>(base),
-  senderStatus: () => request<{ status: CampaignSenderStatus }>(`${base}/sender-status`),
+  senderStatus: () => request<{ status: CampaignSenderStatus; trackingReady: boolean }>(`${base}/sender-status`),
+  results: (days: number) => request<EmailResultsDto>(`${base}/results?days=${days}`),
+  uploadFile: (file: File) =>
+    request<EmailCampaignFileDto>(`${base}/files?name=${encodeURIComponent(file.name.slice(-200))}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: file
+    }),
+  /** Opened by the browser itself (login cookie included). Our own look is not counted as a customer view. */
+  fileUrl: (fileId: string) => `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}${base}/files/${encodeURIComponent(fileId)}`,
   aiDraft: (form: CampaignDraftForm) => request<CampaignEmailDraftDto>(`${base}/ai-draft`, { method: 'POST', body: JSON.stringify(form) }),
   get: (id: string) => request<EmailCampaignDto>(one(id)),
   create: (form: EmailCampaignForm) => request<EmailCampaignDto>(base, { method: 'POST', body: JSON.stringify(form) }),
