@@ -36,6 +36,7 @@ export type RecipientFilter = 'ALL' | 'READY' | 'BLOCKED' | 'ACTIVE' | 'COMPLETE
 
 export interface CampaignDraftForm {
   productId: string | null;
+  demoLibraryItemId: string | null;
   productName?: string;
   details?: string;
   link?: string;

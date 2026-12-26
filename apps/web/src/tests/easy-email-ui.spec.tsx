@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createEmailCampaignSchema, type LeadImportReport } from '@leadmate/shared';
 import { findUnknownTemplateVariables } from '@leadmate/core';
 import { EasyEmailWizard, ListSummary, ReviewStep } from '../components/easy/easy-email-wizard';
-import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from '../components/easy/ai-draft-panel';
+import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, chooseSubject, type AiDraftState } from '../components/easy/ai-draft-panel';
 import { ApiClientError } from '../lib/api-client';
 import { todayItems } from '../components/dashboard/easy-home';
 import { CountrySelect } from '../components/country-select';
@@ -25,7 +25,7 @@ import {
 const report = (over: Partial<LeadImportReport>): LeadImportReport => ({
   dryRun: false, totalRows: 0, created: 0, createdLeadIds: [], existingLeadIds: [], countries: [], withoutName: 0, duplicates: [], rejected: [], columns: {}, ...over
 });
-const email: EasyEmail = { productId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
+const email: EasyEmail = { productId: null, demoLibraryItemId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
 
 const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
   ({
@@ -132,6 +132,19 @@ describe('Easy email', () => {
     expect(panel({})).toContain('value="de" selected=""');
     expect(panel({}, ['DE', 'FR'])).toContain('value="en" selected=""');
     expect(panel({ language: 'fr' })).toContain('value="fr" selected=""');
+  });
+
+  it('AI draft: a demo brings its link; a link typed by hand is kept', () => {
+    const products = [{ id: 'p1', productUrl: null }, { id: 'p2', productUrl: 'https://p.example/2' }] as never;
+    const demos = [{ id: 'd1', productId: null, demoUrl: 'https://demo.example/a' }] as never;
+    const demo = chooseSubject(EMPTY_AI_DRAFT, 'demo:d1', products, demos);
+    expect(demo).toMatchObject({ demoId: 'd1', productId: '', other: false, link: 'https://demo.example/a' });
+    expect(chooseSubject(demo, 'p1', products, demos)).toMatchObject({ demoId: '', productId: 'p1', link: '' });
+    expect(chooseSubject(demo, 'p2', products, demos).link).toBe('https://p.example/2');
+    const typed = { ...EMPTY_AI_DRAFT, link: 'https://own.example' };
+    expect(chooseSubject(typed, 'demo:d1', products, demos).link).toBe('https://own.example');
+    expect(chooseSubject(typed, 'OTHER', products, demos)).toMatchObject({ other: true, link: 'https://own.example' });
+    expect(buildCampaignForm({ ...email, demoLibraryItemId: 'd1' }, ['DE'], 'CONSENT', new Date()).demoLibraryItemId).toBe('d1');
   });
 
   it('AI draft: shows the Bangla meaning and what to check', () => {

@@ -74,15 +74,15 @@ ${factLines(facts).join('\n').replace(/<\/?product_facts>/gi, '')}
 RULES:
 1. Write subject, body and reminder in ${input.languageName}, with the greeting, tone and formality that is normal for business email in ${countries}.
 2. Before writing, work out what kind of business there would buy this and which one benefit from the facts matters most to them. Write about that benefit; do not mention this analysis.
-3. Use only the facts above. If something is missing (price, delivery, features), leave it out. Do not say that it is missing.
-4. Subject: at most 60 characters, says what the email is about, no capital-letter words, no exclamation mark, no "Re:".
+3. Use only the facts above. Never write a web address that is not in the facts. Do not offer a meeting, call, trial or discount unless the facts mention it. If something is missing (price, delivery, features), leave it out. Do not say that it is missing.
+4. Subject: at most 60 characters, says what the email is about, with the normal capitalization of ${input.languageName}, no words in ALL CAPITALS, no exclamation mark, no "Re:", no web address.
 5. Body: at most 110 words, short paragraphs with an empty line between them, plain text, no hype, no emoji, no false urgency. One clear question at the end that is easy to answer by reply.
 6. ${facts.link ? `Put this link once in the body, on its own line, exactly as written: ${facts.link}` : 'No links.'}
 7. ${input.useContactName ? 'You may write {{business_name}} where the reader\'s company name belongs.' : 'Do not address the reader by name.'}
 8. Write {{sender_name}} where our company name belongs, and end body and reminder with a closing line and {{sender_name}}. Do not write any other name, {{field}} or [placeholder].
 9. Reminder: at most 50 words, friendly, refers to the first email, no pressure.
 10. No address and no unsubscribe text: they are added automatically.
-11. meaningBn: what subject, body and reminder say, in simple Bangla, for our own staff.
+11. meaningBn: a full translation (not a summary) of your subject, body and reminder into simple, natural Bangla (বাংলা) in Bengali letters, for our own staff who do not read ${input.languageName}. Translate it even when the email is in English; never repeat the original text. Start the three parts with "শিরোনাম:", "লেখা:" and "মনে করানোর email:", with an empty line between them. Keep product names in Latin letters.
 
 Return JSON: {"subject": "...", "body": "...", "reminder": "...", "meaningBn": "..."}
 `.trim();
@@ -98,11 +98,15 @@ function toNumber(text: string): number {
 
 const sameLink = (url: string) => url.replace(/^https?:\/\//i, '').replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
 
+/** Web addresses written without https, e.g. "shop.example.de". Lower-case endings only, so "end.It" is not one. */
+const BARE_DOMAIN = /(?<![\w@/.-])(?:[A-Za-z0-9-]+\.)+(?:com|net|org|info|biz|shop|store|online|site|app|io|ai|co|eu|bd|de|at|ch|fr|es|it|nl|be|pt|se|dk|no|fi|pl|cz|gr|ro|hu|uk|ie|us|in)(?![\w-])(?:\/[^\s<>"')\]]*)?/g;
+
 /** Makes the text safe to put into the campaign form and lists what a person must look at. */
 export function finishCampaignEmailDraft(output: CampaignEmailDraftOutput, input: Pick<CampaignEmailDraftRequest, 'facts' | 'useContactName'>): CampaignEmailDraftDto {
   const allowedFields = new Set<string>(input.useContactName ? ['sender_name', 'business_name'] : ['sender_name']);
   const known = new Set<string>(CAMPAIGN_TEMPLATE_VARIABLES);
   const allowedLink = input.facts.link ? sameLink(input.facts.link) : null;
+  const allowedHost = allowedLink?.split('/')[0]!.toLowerCase();
   const factNumbers = new Set((factLines(input.facts).join('\n').match(/\d[\d.,]*/g) ?? []).map(toNumber));
   const warnings: CampaignDraftWarning[] = [];
 
@@ -119,6 +123,12 @@ export function finishCampaignEmailDraft(output: CampaignEmailDraftOutput, input
       warnings.push({ code: 'UNKNOWN_LINK', value: link.slice(0, 200) });
       result = result.split(link).join('[link]');
     }
+    result = result.replace(BARE_DOMAIN, (address) => {
+      const plain = sameLink(address);
+      if (plain === allowedLink || plain.toLowerCase() === allowedHost) return address;
+      warnings.push({ code: 'UNKNOWN_LINK', value: address.slice(0, 200) });
+      return '[link]';
+    });
     for (const amount of new Set(findAmounts(result))) {
       if (!factNumbers.has(toNumber(amount))) warnings.push({ code: 'UNKNOWN_AMOUNT', value: amount.trim() });
     }
@@ -128,12 +138,18 @@ export function finishCampaignEmailDraft(output: CampaignEmailDraftOutput, input
   const subject = toSubjectLine(clean(output.subject)).slice(0, 200);
   const body = clean(output.body);
   const reminder = clean(output.reminder);
+  // A "translation" that is not in Bangla, or repeats a Bangla email, helps nobody.
+  const bengaliShare = (raw: string) => {
+    const text = raw.replace(/\{\{[^}]*\}\}|https?:\/\/\S+/g, '');
+    return (text.match(/[\u0980-\u09FF]/g)?.length ?? 0) / Math.max(1, text.match(/[\p{L}\p{M}]/gu)?.length ?? 0);
+  };
+  const meaning = bengaliShare(output.meaningBn) > 0.4 && bengaliShare(body) < 0.4 ? output.meaningBn : '';
   const seen = new Set<string>();
   return {
     subject,
     body,
     reminder,
-    meaningBn: output.meaningBn.replace(/\{\{\s*sender_name[^}]*\}\}/gi, 'আমাদের company').replace(/\{\{\s*business_name[^}]*\}\}/gi, 'customer-এর নাম'),
+    meaningBn: meaning.replace(/\{\{\s*sender_name[^}]*\}\}/gi, 'আমাদের company').replace(/\{\{\s*business_name[^}]*\}\}/gi, 'customer-এর নাম'),
     warnings: warnings.filter((w) => !seen.has(w.code + w.value) && seen.add(w.code + w.value)).slice(0, 10)
   };
 }

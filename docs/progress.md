@@ -5,7 +5,7 @@
 - `POST /api/v1/email-campaigns/ai-draft` (campaigns:manage, 10/min per organization, audited, usage recorded). It saves and sends nothing; review and approval are unchanged.
 - Checks on the AI text: amounts that are not in the facts are shown as warnings, unknown links become `[link]`, unknown fields become `[...]`, and a text with `[...]` cannot go on.
 - Verified: typecheck; all 186 test files / 2796 tests; web build; the flow in Chrome with a stand-in for Gemini and mail caught locally.
-- Not verified: real Gemini text. Google refuses the saved key (HTTP 401, not valid); the owner must save a new one in Settings → AI Models.
+- Follow-up (2026-12-26): demos from the Demo Library can be chosen in the same list; the demo link is filled in and the demo is set on the campaign. A link typed by hand is never overwritten. Real Gemini drafts checked in English, German and Bangla; found and fixed: an invented web address in a subject (now replaced by `[link]`), and a Bangla meaning that was not in Bangla. The Memurai service had stopped again (2 Redis suites failed until it was restarted): campaigns do not send while Redis is down.
 
 ## Earlier session (2026-12-25 — easy email page)
 - New page `/send` in plain Bangla for non-technical people: 1. give a CSV or paste emails, 2. write one email (or start from a sample), 3. look and send. It uses the normal campaign API, so suppression, lawful basis, countries, warm-up and the approval hash all still apply; the send button approves the version on the screen and starts it.

@@ -95,6 +95,25 @@ describe('AI campaign email draft', () => {
     expect(await prisma.auditLog.count({ where: { organizationId: ORG_ID, userId, action: 'email_campaign.ai_draft_generated' } })).toBe(1);
   });
 
+  it('writes from an active demo of the organization', async () => {
+    const demo = (organizationId: string, status = 'ACTIVE') =>
+      prisma.demoLibraryItem.create({ data: { organizationId, status, title: 'StoreMate shop', description: 'CRM with assistant', demoUrl: 'https://demo.example/shop', industries: ['retail'] } });
+    const prompts: string[] = [];
+    const service = new CampaignEmailDraftService({
+      aiContext,
+      provider: { generateStructured: async (prompt, schema) => (prompts.push(prompt), { data: schema.parse({ subject: 'S', body: 'See https://demo.example/shop', reminder: 'R' }), model: 'gemini-test' }) }
+    });
+    const ctx = { organizationId: ORG_ID, userId };
+    const own = await demo(ORG_ID);
+    const draft = await service.draft(input({ productId: null, demoLibraryItemId: own.id, link: own.demoUrl }), ctx);
+    expect(draft.warnings).toEqual([]);
+    expect(prompts[0]).toContain('Product: StoreMate shop');
+    expect(prompts[0]).toContain('CRM with assistant');
+    for (const bad of [await demo(OTHER_ORG_ID), await demo(ORG_ID, 'ARCHIVED')]) {
+      await expect(service.draft(input({ productId: null, demoLibraryItemId: bad.id }), ctx)).rejects.toThrow('Demo not found');
+    }
+  });
+
   it('does not use a product of another organization', async () => {
     await expect(failing(new Error('not reached')).draft(input({ productId: foreignProductId }), { organizationId: ORG_ID, userId })).rejects.toThrow('Product not found');
   });

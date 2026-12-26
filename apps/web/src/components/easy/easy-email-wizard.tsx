@@ -233,7 +233,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
         ids = (await processList(list(), true, showProgress)).leadIds;
         setSavedIds(ids);
       }
-      const email: EasyEmail = { productId: ai.productId || null, subject, body, reminder: withReminder ? reminder : null, when, perDay };
+      const email: EasyEmail = { productId: ai.productId || null, demoLibraryItemId: ai.demoId || null, subject, body, reminder: withReminder ? reminder : null, when, perDay };
       const form = buildCampaignForm(email, countries, basis as EasyBasis, new Date());
       setReady(await prepareCampaign(campaignId, form, ids, setCampaignId));
       setConfirmed(false);

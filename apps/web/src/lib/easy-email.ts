@@ -180,6 +180,7 @@ const ZONES: Record<string, string> = {
 
 export interface EasyEmail {
   productId: string | null;
+  demoLibraryItemId: string | null;
   subject: string;
   body: string;
   reminder: string | null;
@@ -193,7 +194,7 @@ export function buildCampaignForm(email: EasyEmail, countries: readonly string[]
   return {
     name: `${email.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Email'} · ${now.toISOString().slice(0, 10)}`,
     productId: email.productId,
-    demoLibraryItemId: null,
+    demoLibraryItemId: email.demoLibraryItemId,
     allowedCountries: [...countries],
     // The person said where this whole list comes from; contacts saved earlier without a note are covered by that answer.
     unknownBasisPolicy: basis === 'LEGITIMATE_INTEREST' ? UnknownBasisPolicy.TREAT_AS_LEGITIMATE_INTEREST : UnknownBasisPolicy.BLOCK,
