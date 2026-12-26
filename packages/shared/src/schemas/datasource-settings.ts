@@ -87,6 +87,25 @@ export const dataSourceCardSchema = z.object({
   lastErrorCode: z.string().nullable().optional(),
   lastError: z.string().nullable().optional(),
   connectStatus: z.enum(['CONNECTED', 'NOT_CONFIGURED', 'BLOCKED', 'DISABLED', 'ERROR']).optional(),
+  connectedAsset: z
+    .object({
+      id: z.string(),
+      name: z.string().optional(),
+      type: z.enum(['PAGE', 'ADVERTISER']).optional()
+    })
+    .nullable()
+    .optional(),
+  availableAssets: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string().optional(),
+        type: z.enum(['PAGE', 'ADVERTISER']).optional()
+      })
+    )
+    .optional()
+    .default([]),
+  oauthSupported: z.boolean().optional().default(false),
   updatedAt: z.string().nullable().optional()
 });
 

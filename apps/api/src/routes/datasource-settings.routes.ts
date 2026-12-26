@@ -89,3 +89,33 @@ datasourceSettingsRouter.post(
   requirePermission(Permissions.USERS_MANAGE),
   datasourceSettingsController.syncInboundLeads
 );
+
+// GET /api/v1/settings/data-sources/:provider/oauth/authorize -> Get OAuth authorization URL
+datasourceSettingsRouter.get(
+  '/:provider/oauth/authorize',
+  requireAuth,
+  requirePermission(Permissions.USERS_MANAGE),
+  datasourceSettingsController.getOAuthAuthorizeUrl
+);
+
+// GET /api/v1/settings/data-sources/:provider/oauth/callback -> Provider redirect callback (browser redirect)
+datasourceSettingsRouter.get(
+  '/:provider/oauth/callback',
+  datasourceSettingsController.handleOAuthCallbackGet
+);
+
+// POST /api/v1/settings/data-sources/:provider/oauth/callback -> Client-side OAuth callback verification
+datasourceSettingsRouter.post(
+  '/:provider/oauth/callback',
+  requireAuth,
+  requirePermission(Permissions.USERS_MANAGE),
+  datasourceSettingsController.handleOAuthCallbackPost
+);
+
+// POST /api/v1/settings/data-sources/:provider/select-asset -> Select specific Facebook Page or TikTok Advertiser
+datasourceSettingsRouter.post(
+  '/:provider/select-asset',
+  requireAuth,
+  requirePermission(Permissions.USERS_MANAGE),
+  datasourceSettingsController.selectConnectedAsset
+);

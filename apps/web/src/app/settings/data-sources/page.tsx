@@ -65,6 +65,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: process.env.NODE_ENV === 'production' ? 'DISABLED' : 'ACTIVE',
     requiredPermissions: [],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -83,6 +85,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
     requiredPermissions: [],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -101,6 +105,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
     requiredPermissions: [],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -119,6 +125,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
     requiredPermissions: [],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -137,6 +145,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: 'ACTIVE',
     requiredPermissions: [],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -155,6 +165,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'DISCOVERY',
     discoveryStatus: 'NOT_CONFIGURED',
     requiredPermissions: ['places.places:searchText', 'places.places:searchNearby'],
+    availableAssets: [],
+    oauthSupported: false,
     lastTestedAt: null
   },
   {
@@ -173,6 +185,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'ENRICHMENT_ACCOUNT',
     discoveryStatus: 'UNSUPPORTED',
     requiredPermissions: ['pages_show_list', 'pages_read_engagement', 'business_management'],
+    availableAssets: [],
+    oauthSupported: true,
     lastTestedAt: null
   },
   {
@@ -191,6 +205,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'INBOUND_LEADS',
     discoveryStatus: 'UNSUPPORTED',
     requiredPermissions: ['leads_retrieval', 'pages_manage_ads', 'pages_read_engagement'],
+    availableAssets: [],
+    oauthSupported: true,
     lastTestedAt: null
   },
   {
@@ -209,6 +225,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'ENRICHMENT_ACCOUNT',
     discoveryStatus: 'UNSUPPORTED',
     requiredPermissions: ['user.info.basic', 'business.account.info'],
+    availableAssets: [],
+    oauthSupported: true,
     lastTestedAt: null
   },
   {
@@ -227,6 +245,8 @@ const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
     group: 'INBOUND_LEADS',
     discoveryStatus: 'UNSUPPORTED',
     requiredPermissions: ['lead.management', 'advertiser.info'],
+    availableAssets: [],
+    oauthSupported: true,
     lastTestedAt: null
   }
 ];
@@ -254,6 +274,9 @@ export default function DataSourcesSettingsPage() {
   const [togglingProvider, setTogglingProvider] = useState<string | null>(null);
   const [isSyncingLeads, setIsSyncingLeads] = useState<string | null>(null);
   const [isDisconnecting, setIsDisconnecting] = useState<string | null>(null);
+  const [isConnectingOAuth, setIsConnectingOAuth] = useState<string | null>(null);
+  const [selectingAsset, setSelectingAsset] = useState<string | null>(null);
+  const [disconnectConfirmProvider, setDisconnectConfirmProvider] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const fetchDataSources = async () => {
@@ -272,7 +295,70 @@ export default function DataSourcesSettingsPage() {
 
   useEffect(() => {
     fetchDataSources();
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const status = params.get('status');
+      const provider = params.get('provider');
+      const assetName = params.get('assetName');
+      const message = params.get('message');
+
+      if (status === 'connected' && provider) {
+        setFeedback({
+          type: 'success',
+          message: `Successfully connected ${provider}! ${assetName ? `Bound to ${assetName}` : ''}`
+        });
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (status === 'error' && provider) {
+        setFeedback({
+          type: 'error',
+          message: `Failed to connect ${provider}: ${message || 'Authorization rejected'}`
+        });
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
   }, []);
+
+  const handleConnectOAuth = async (provider: string) => {
+    try {
+      setIsConnectingOAuth(provider);
+      const res = await apiClient.getOAuthAuthorizeUrl(provider);
+      if (res?.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+      } else {
+        throw new Error('No authorization URL returned by server');
+      }
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || `Failed to initiate OAuth for ${provider}`
+      });
+      setTimeout(() => setFeedback(null), 5000);
+    } finally {
+      setIsConnectingOAuth(null);
+    }
+  };
+
+  const handleSelectAsset = async (provider: string, assetId: string) => {
+    try {
+      setSelectingAsset(provider);
+      await apiClient.selectOAuthAsset(provider, assetId);
+      setFeedback({
+        type: 'success',
+        message: `Successfully switched active asset for ${provider}`
+      });
+      await fetchDataSources();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to switch asset'
+      });
+      setTimeout(() => setFeedback(null), 5000);
+    } finally {
+      setSelectingAsset(null);
+    }
+  };
 
   const handleConfigureKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -537,6 +623,71 @@ export default function DataSourcesSettingsPage() {
             </p>
           )}
 
+          {/* Connected Asset & Multi-Asset Switcher */}
+          {ds.connectedAsset && (
+            <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/30 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-indigo-300 flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                  Connected {ds.connectedAsset.type === 'PAGE' ? 'Facebook Page' : 'TikTok Advertiser'}:
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+                  BOUND
+                </span>
+              </div>
+              <div className="text-sm font-semibold text-white pl-5">
+                {ds.connectedAsset.name || ds.connectedAsset.id}
+                <span className="text-[11px] font-mono text-slate-400 block font-normal">
+                  ID: {ds.connectedAsset.id}
+                </span>
+              </div>
+
+              {/* Multiple Asset Dropdown */}
+              {ds.availableAssets && ds.availableAssets.length > 1 && (
+                <div className="pt-2 border-t border-indigo-500/20 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-300 whitespace-nowrap">Switch Asset:</span>
+                  <select
+                    value={ds.connectedAsset.id}
+                    onChange={(e) => handleSelectAsset(ds.provider, e.target.value)}
+                    disabled={selectingAsset === ds.provider}
+                    className="bg-slate-900 border border-indigo-500/40 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[200px]"
+                  >
+                    {ds.availableAssets.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.name ? `${asset.name} (${asset.id})` : asset.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Lead Ingestion Ready vs Blocked Indicators */}
+          {ds.provider === 'tiktok-lead-gen' && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-center justify-between text-amber-300">
+              <span className="font-medium flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                Live Webhook Ingestion:
+              </span>
+              <span className="font-bold text-[10px] uppercase tracking-wider">
+                BLOCKED (Pending Partner Review)
+              </span>
+            </div>
+          )}
+
+          {ds.provider === 'facebook-lead-ads' && isConfigured && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between text-emerald-300">
+              <span className="font-medium flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                Live Webhook Ingestion:
+              </span>
+              <span className="font-bold text-[10px] uppercase tracking-wider">
+                READY
+              </span>
+            </div>
+          )}
+
           {/* Credential & Tested Details */}
           <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-1.5 text-xs">
             {ds.requiresCredential ? (
@@ -612,6 +763,26 @@ export default function DataSourcesSettingsPage() {
               {isTesting ? 'Testing...' : 'Test Connection'}
             </button>
 
+            {/* OAuth Connect / Reconnect Button */}
+            {ds.oauthSupported && (
+              <button
+                onClick={() => handleConnectOAuth(ds.provider)}
+                disabled={isConnectingOAuth === ds.provider}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition flex items-center gap-1.5 ${
+                  ds.provider.startsWith('facebook')
+                    ? 'bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border-blue-500/30'
+                    : 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border-rose-500/30'
+                } disabled:opacity-50`}
+              >
+                <ExternalLink className={`w-3.5 h-3.5 ${isConnectingOAuth === ds.provider ? 'animate-spin' : ''}`} />
+                {isConnectingOAuth === ds.provider
+                  ? 'Connecting...'
+                  : isConfigured
+                  ? `Reconnect ${ds.provider.startsWith('facebook') ? 'Facebook' : 'TikTok'}`
+                  : `Connect ${ds.provider.startsWith('facebook') ? 'Facebook' : 'TikTok'}`}
+              </button>
+            )}
+
             {ds.requiresCredential && (
               <button
                 onClick={() => {
@@ -621,7 +792,9 @@ export default function DataSourcesSettingsPage() {
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition flex items-center gap-1.5"
               >
                 <Key className="w-3.5 h-3.5" />
-                {isConfigured ? 'Rotate Key' : 'Configure Key'}
+                {ds.oauthSupported
+                  ? isConfigured ? 'Manual Token' : 'Manual Key'
+                  : isConfigured ? 'Rotate Key' : 'Configure Key'}
               </button>
             )}
 
@@ -638,12 +811,12 @@ export default function DataSourcesSettingsPage() {
 
             {ds.requiresCredential && isConfigured && (
               <button
-                onClick={() => handleDisconnect(ds.provider)}
+                onClick={() => setDisconnectConfirmProvider(ds.provider)}
                 disabled={isDisconnectingThis}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 transition flex items-center gap-1.5 disabled:opacity-50"
               >
                 <X className="w-3.5 h-3.5" />
-                {isDisconnectingThis ? 'Disconnecting...' : 'Disconnect'}
+                Disconnect
               </button>
             )}
           </div>
@@ -927,6 +1100,56 @@ export default function DataSourcesSettingsPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Confirm Disconnect */}
+        {disconnectConfirmProvider && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden p-6 space-y-5">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <AlertCircle className="w-5 h-5 text-rose-400" />
+                  Disconnect {disconnectConfirmProvider}?
+                </h3>
+                <button
+                  onClick={() => setDisconnectConfirmProvider(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="text-xs text-slate-300 space-y-2">
+                <p>
+                  Are you sure you want to disconnect <strong className="text-white">{disconnectConfirmProvider}</strong>?
+                </p>
+                <p className="text-slate-400">
+                  This will revoke provider access permissions, wipe all stored encrypted credentials from the database, and deactivate inbound lead processing for this tenant.
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDisconnectConfirmProvider(null)}
+                  className="px-4 py-2 text-sm rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const providerToDisconnect = disconnectConfirmProvider;
+                    setDisconnectConfirmProvider(null);
+                    handleDisconnect(providerToDisconnect);
+                  }}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition flex items-center gap-2"
+                >
+                  Confirm Disconnect
+                </button>
+              </div>
             </div>
           </div>
         )}

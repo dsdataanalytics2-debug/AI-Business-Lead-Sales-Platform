@@ -6,7 +6,9 @@ import {
   configureProviderCredentialSchema
 } from '@leadmate/shared';
 import { BadRequestError } from '../lib/errors.js';
-
+import { oauthProviderService } from '../services/oauth-provider.service.js';
+import { env } from '../config/env.js';
+import { SESSION_COOKIE_NAME } from '../services/session.service.js';
 
 export class DatasourceSettingsController {
   async listDataSources(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -169,6 +171,119 @@ export class DatasourceSettingsController {
         provider,
         missionId
       );
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getOAuthAuthorizeUrl(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const organizationId = req.user!.organizationId;
+      const userId = req.user!.id;
+      const { provider } = req.params;
+      const redirectUri = typeof req.query.redirectUri === 'string'
+        ? req.query.redirectUri
+        : undefined;
+
+      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session;
+
+      const result = await oauthProviderService.getAuthorizationUrl({
+        organizationId,
+        userId,
+        provider,
+        redirectUri,
+        sessionToken
+      });
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async handleOAuthCallbackGet(req: Request, res: Response, _next: NextFunction): Promise<void> {
+    const { provider } = req.params;
+    const code = typeof req.query.code === 'string' ? req.query.code : undefined;
+    const state = typeof req.query.state === 'string' ? req.query.state : undefined;
+    const error = typeof req.query.error === 'string' ? req.query.error : undefined;
+    const errorDescription = typeof req.query.error_description === 'string' ? req.query.error_description : undefined;
+    const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session;
+
+    const appBaseUrl = env.APP_BASE_URL.replace(/\/$/, '');
+
+    if (error || !code || !state) {
+      const message = errorDescription || error || 'OAuth authorization was cancelled or failed';
+      return res.redirect(
+        `${appBaseUrl}/settings/data-sources?status=error&provider=${encodeURIComponent(provider)}&message=${encodeURIComponent(message.slice(0, 100))}`
+      );
+    }
+
+    try {
+      const result = await oauthProviderService.handleOAuthCallback({
+        provider,
+        code,
+        state,
+        sessionToken
+      });
+
+      return res.redirect(
+        `${appBaseUrl}/settings/data-sources?status=connected&provider=${encodeURIComponent(result.provider)}&assetName=${encodeURIComponent(result.connectedAsset?.name || '')}`
+      );
+    } catch (err: any) {
+      const message = err?.message || 'OAuth authorization failed';
+      return res.redirect(
+        `${appBaseUrl}/settings/data-sources?status=error&provider=${encodeURIComponent(provider)}&message=${encodeURIComponent(message.slice(0, 100))}`
+      );
+    }
+  }
+
+  async handleOAuthCallbackPost(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { provider } = req.params;
+      const { code, state, redirectUri } = req.body;
+      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session || req.body?.sessionToken;
+
+      if (!code || typeof code !== 'string') {
+        throw new BadRequestError('Authorization code is required');
+      }
+      if (!state || typeof state !== 'string') {
+        throw new BadRequestError('OAuth state is required');
+      }
+
+      const result = await oauthProviderService.handleOAuthCallback({
+        provider,
+        code,
+        state,
+        redirectUri,
+        sessionToken,
+        expectedOrgId: req.user?.organizationId
+      });
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async selectConnectedAsset(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const organizationId = req.user!.organizationId;
+      const userId = req.user!.id;
+      const { provider } = req.params;
+      const { assetId } = req.body;
+
+      if (!assetId || typeof assetId !== 'string') {
+        throw new BadRequestError('Asset ID is required');
+      }
+
+      const result = await oauthProviderService.selectConnectedAsset({
+        organizationId,
+        userId,
+        provider,
+        assetId
+      });
 
       res.status(200).json(result);
     } catch (err) {

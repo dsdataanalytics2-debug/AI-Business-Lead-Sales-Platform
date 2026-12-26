@@ -99,6 +99,30 @@ export class DatasourceSettingsService {
       };
     };
 
+    const getConnectedAsset = (config?: any) => {
+      const policy = (config?.persistencePolicy && typeof config.persistencePolicy === 'object') ? config.persistencePolicy : {};
+      if (policy.pageId) {
+        return {
+          id: String(policy.pageId),
+          name: policy.pageName ? String(policy.pageName) : undefined,
+          type: 'PAGE' as const
+        };
+      }
+      if (policy.advertiserId) {
+        return {
+          id: String(policy.advertiserId),
+          name: policy.advertiserName ? String(policy.advertiserName) : undefined,
+          type: 'ADVERTISER' as const
+        };
+      }
+      return null;
+    };
+
+    const getAvailableAssets = (config?: any) => {
+      const policy = (config?.persistencePolicy && typeof config.persistencePolicy === 'object') ? config.persistencePolicy : {};
+      return Array.isArray(policy.availableAssets) ? policy.availableAssets : [];
+    };
+
     const isProduction = process.env.NODE_ENV === 'production';
 
     const cards: DataSourceCardDTO[] = [
@@ -126,6 +150,9 @@ export class DatasourceSettingsService {
         lastSyncAt: null,
         lastError: null,
         connectStatus: isProduction ? 'DISABLED' : 'CONNECTED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: null
       },
       {
@@ -150,6 +177,9 @@ export class DatasourceSettingsService {
         lastSyncAt: null,
         lastError: null,
         connectStatus: 'CONNECTED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: null
       },
       {
@@ -174,6 +204,9 @@ export class DatasourceSettingsService {
         lastSyncAt: null,
         lastError: null,
         connectStatus: 'CONNECTED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: osmConfig?.updatedAt ? osmConfig.updatedAt.toISOString() : null
       },
       {
@@ -198,6 +231,9 @@ export class DatasourceSettingsService {
         lastSyncAt: null,
         lastError: null,
         connectStatus: 'CONNECTED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: null
       },
       {
@@ -222,6 +258,9 @@ export class DatasourceSettingsService {
         lastSyncAt: null,
         lastError: null,
         connectStatus: 'CONNECTED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: null
       },
       {
@@ -246,6 +285,9 @@ export class DatasourceSettingsService {
         lastSyncAt: getMeta(googleConfig).lastSyncAt,
         lastError: getMeta(googleConfig).lastError,
         connectStatus: isGoogleConfigured ? (googleConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
+        connectedAsset: null,
+        availableAssets: [],
+        oauthSupported: false,
         updatedAt: googleConfig?.updatedAt ? googleConfig.updatedAt.toISOString() : null
       },
       {
@@ -270,6 +312,9 @@ export class DatasourceSettingsService {
         lastSyncAt: getMeta(fbBusinessConfig).lastSyncAt,
         lastError: getMeta(fbBusinessConfig).lastError,
         connectStatus: Boolean(fbBusinessConfig?.encryptedCredential) ? (fbBusinessConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
+        connectedAsset: getConnectedAsset(fbBusinessConfig || fbLeadAdsConfig),
+        availableAssets: getAvailableAssets(fbBusinessConfig || fbLeadAdsConfig),
+        oauthSupported: true,
         updatedAt: fbBusinessConfig?.updatedAt ? fbBusinessConfig.updatedAt.toISOString() : null
       },
       {
@@ -294,6 +339,9 @@ export class DatasourceSettingsService {
         lastSyncAt: getMeta(fbLeadAdsConfig).lastSyncAt,
         lastError: getMeta(fbLeadAdsConfig).lastError,
         connectStatus: Boolean(fbLeadAdsConfig?.encryptedCredential) ? (fbLeadAdsConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
+        connectedAsset: getConnectedAsset(fbLeadAdsConfig || fbBusinessConfig),
+        availableAssets: getAvailableAssets(fbLeadAdsConfig || fbBusinessConfig),
+        oauthSupported: true,
         updatedAt: fbLeadAdsConfig?.updatedAt ? fbLeadAdsConfig.updatedAt.toISOString() : null
       },
       {
@@ -318,6 +366,9 @@ export class DatasourceSettingsService {
         lastSyncAt: getMeta(ttBusinessConfig).lastSyncAt,
         lastError: getMeta(ttBusinessConfig).lastError,
         connectStatus: Boolean(ttBusinessConfig?.encryptedCredential) ? (ttBusinessConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
+        connectedAsset: getConnectedAsset(ttBusinessConfig || ttLeadGenConfig),
+        availableAssets: getAvailableAssets(ttBusinessConfig || ttLeadGenConfig),
+        oauthSupported: true,
         updatedAt: ttBusinessConfig?.updatedAt ? ttBusinessConfig.updatedAt.toISOString() : null
       },
       {
@@ -342,6 +393,9 @@ export class DatasourceSettingsService {
         lastSyncAt: getMeta(ttLeadGenConfig).lastSyncAt,
         lastError: getMeta(ttLeadGenConfig).lastError,
         connectStatus: Boolean(ttLeadGenConfig?.encryptedCredential) ? (ttLeadGenConfig?.isEnabled !== false ? 'CONNECTED' : 'DISABLED') : 'NOT_CONFIGURED',
+        connectedAsset: getConnectedAsset(ttLeadGenConfig || ttBusinessConfig),
+        availableAssets: getAvailableAssets(ttLeadGenConfig || ttBusinessConfig),
+        oauthSupported: true,
         updatedAt: ttLeadGenConfig?.updatedAt ? ttLeadGenConfig.updatedAt.toISOString() : null
       }
     ];
@@ -756,6 +810,7 @@ export class DatasourceSettingsService {
             credentialLastFour: null,
             isEnabled: false,
             status: DataSourceStatus.PENDING,
+            persistencePolicy: {},
             updatedAt: new Date()
           }
         });

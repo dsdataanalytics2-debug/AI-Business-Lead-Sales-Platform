@@ -764,6 +764,20 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ missionId })
     }),
+  getOAuthAuthorizeUrl: (provider: string, redirectUri?: string): Promise<{ success: boolean; authorizationUrl: string; state: string; scopes: string[] }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/oauth/authorize${redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : ''}`, {
+      method: 'GET'
+    }),
+  submitOAuthCallback: (provider: string, data: { code: string; state: string; redirectUri?: string }): Promise<{ success: boolean; provider: string; status: string; connectedAsset?: { id: string; name?: string; type?: string }; availableAssets?: Array<{ id: string; name?: string; type?: string }> }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/oauth/callback`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  selectOAuthAsset: (provider: string, assetId: string): Promise<{ success: boolean; selectedAsset: { id: string; name?: string; type?: string } }> =>
+    request(`/settings/data-sources/${encodeURIComponent(provider)}/select-asset`, {
+      method: 'POST',
+      body: JSON.stringify({ assetId })
+    }),
 
   // Demos Catalog
   getDemos: async (options: RequestInit = {}): Promise<{ data: DemoCatalogItem[] }> => {

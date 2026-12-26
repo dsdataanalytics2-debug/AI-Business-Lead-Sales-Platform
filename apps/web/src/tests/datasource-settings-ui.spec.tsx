@@ -79,6 +79,49 @@ vi.mock('@/lib/api-client', () => ({
           costType: 'PAID',
           requiresCredential: true,
           credentialMasked: null
+        },
+        {
+          id: 'facebook-lead-ads',
+          provider: 'facebook-lead-ads',
+          name: 'facebook-lead-ads',
+          displayName: 'Facebook Lead Ads & Inbound Signals',
+          description: 'Ingest authorized commercial lead forms',
+          status: 'CONNECTED',
+          isActive: false,
+          isEnabled: true,
+          isConfigured: true,
+          costType: 'FREE',
+          requiresCredential: true,
+          credentialMasked: 'EAA...7x9Q',
+          capabilities: ['INBOUND_LEADS'],
+          group: 'INBOUND_LEADS',
+          oauthSupported: true,
+          connectedAsset: {
+            id: 'page_12345',
+            name: 'Acme Wholesale Distributors',
+            type: 'PAGE'
+          },
+          availableAssets: [
+            { id: 'page_12345', name: 'Acme Wholesale Distributors', type: 'PAGE' },
+            { id: 'page_67890', name: 'Acme Retail Outlet', type: 'PAGE' }
+          ]
+        },
+        {
+          id: 'tiktok-lead-gen',
+          provider: 'tiktok-lead-gen',
+          name: 'tiktok-lead-gen',
+          displayName: 'TikTok Lead Generation Inbound',
+          description: 'Ingest authorized wholesale buyer leads',
+          status: 'NOT_CONFIGURED',
+          isActive: false,
+          isEnabled: false,
+          isConfigured: false,
+          costType: 'FREE',
+          requiresCredential: true,
+          credentialMasked: null,
+          capabilities: ['INBOUND_LEADS'],
+          group: 'INBOUND_LEADS',
+          oauthSupported: true
         }
       ]
     }),
@@ -86,7 +129,10 @@ vi.mock('@/lib/api-client', () => ({
     testProvider: vi.fn(),
     configureGooglePlaces: vi.fn(),
     setActiveProvider: vi.fn(),
-    toggleProviderEnabled: vi.fn()
+    toggleProviderEnabled: vi.fn(),
+    getOAuthAuthorizeUrl: vi.fn(),
+    submitOAuthCallback: vi.fn(),
+    selectOAuthAsset: vi.fn()
   }
 }));
 
@@ -115,5 +161,12 @@ describe('Data Sources Settings Page UI', () => {
     const html = renderToStaticMarkup(<DataSourcesSettingsPage />);
     expect(html).toContain('DEV / TEST ONLY');
     expect(html).toContain('Notice: Mock data source is strictly for local dev/test simulations. It is disabled in production environments.');
+  });
+
+  it('5. Renders OAuth Connect buttons and TikTok live ingestion gated status', () => {
+    const html = renderToStaticMarkup(<DataSourcesSettingsPage />);
+    expect(html).toContain('Connect Facebook');
+    expect(html).toContain('Connect TikTok');
+    expect(html).toContain('BLOCKED (Pending Partner Review)');
   });
 });
