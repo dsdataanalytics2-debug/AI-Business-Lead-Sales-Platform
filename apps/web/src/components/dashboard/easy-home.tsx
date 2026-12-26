@@ -8,7 +8,7 @@ import { EmailCampaignStatus, type EmailCampaignDto } from '@leadmate/shared';
 import { SenderWarning } from '@/components/easy/sender-warning';
 import { campaignReplyApi } from '@/lib/campaign-reply-api';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
-import { bnNumber } from '@/lib/easy-email';
+import { bnNumber, nextOpeningBn } from '@/lib/easy-email';
 
 const ACTIONS = [
   { href: '/send', label: 'ইমেইল পাঠান', hint: 'CSV দিন, লিখুন, পাঠান', icon: Send, main: true },
@@ -23,12 +23,13 @@ export interface TodayItem {
   href: string;
 }
 
-export function todayItems(openReplies: number, campaigns: readonly Pick<EmailCampaignDto, 'id' | 'name' | 'status' | 'sendStats'>[]): TodayItem[] {
+export function todayItems(openReplies: number, campaigns: readonly Pick<EmailCampaignDto, 'id' | 'name' | 'status' | 'sendStats' | 'timezone' | 'sendWindowStart' | 'sendWindowEnd' | 'sendDays'>[], now = new Date()): TodayItem[] {
   const items: TodayItem[] = [];
   if (openReplies > 0) items.push({ key: 'replies', text: `${bnNumber(openReplies)} জন customer উত্তর দিয়েছেন। এখন আপনার পালা।`, href: '/campaigns?tab=replies' });
   for (const c of campaigns) {
     if (c.status === EmailCampaignStatus.PAUSED) items.push({ key: c.id, text: `"${c.name}" থেমে আছে। কেন থেমেছে দেখুন।`, href: `/campaigns/${c.id}` });
-    if (c.status === EmailCampaignStatus.RUNNING) items.push({ key: c.id, text: `"${c.name}" চলছে, আজ ${bnNumber(c.sendStats.today)}টি email গেছে।`, href: `/campaigns/${c.id}` });
+    const opening = c.status === EmailCampaignStatus.RUNNING ? nextOpeningBn(c, now) : null;
+    if (c.status === EmailCampaignStatus.RUNNING) items.push({ key: c.id, text: `"${c.name}" চলছে, আজ ${bnNumber(c.sendStats.today)}টি email গেছে।${opening ? ` এখন অফিস বন্ধ, বাকিগুলো যাবে ${opening} থেকে।` : ''}`, href: `/campaigns/${c.id}` });
   }
   return items;
 }

@@ -17,6 +17,8 @@ import {
   buildCampaignForm,
   decodeListFile,
   errorBn,
+  nextOpeningBn,
+  sendTimes,
   mergeListReports,
   unfilledParts,
   type EasyEmail,
@@ -30,7 +32,7 @@ const email: EasyEmail = { productId: null, demoLibraryItemId: null, subject: 'H
 
 const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
   ({
-    campaign: { id: 'c1', dailyLimit: 50, sendWindowStart: '09:00' },
+    campaign: { id: 'c1', dailyLimit: 50, timezone: 'Asia/Dhaka', sendWindowStart: '00:00', sendWindowEnd: '23:59', sendDays: [0, 1, 2, 3, 4, 5, 6] },
     review: { campaignId: 'c1', reviewHash: 'h', canApprove: (over.ready ?? 2) > 0, problems: [], counts: { total: 3, ready: over.ready ?? 2, blocked: 1, blockedByReason: over.blocked ?? { SUPPRESSED: 1 }, byStatus: {} } },
     preview: { email: 'a@a.example', footerPreview: 'ZeroX, Tangail', emails: [{ stepNumber: 1, delayDays: 0, subject: 'Hi', body: '<b>x</b>' }] },
     recipients: [{ email: 'a@a.example' }, { email: 'b@b.example' }]
@@ -162,6 +164,24 @@ describe('Easy email', () => {
     expect(box(null) + box('RUNNING')).toBe('');
     expect(box('REDIS_DOWN')).toContain('Start-Service Memurai');
     for (const s of ['REDIS_DOWN', 'SENDER_DOWN', 'SWITCHED_OFF'] as const) expect(box(s)).toContain('এখন কোনো email যাচ্ছে না');
+  });
+
+  it('says when waiting emails go out, with the working week of the country', () => {
+    const saturday = new Date('2026-12-26T06:00:00Z');
+    expect(sendTimes('OFFICE_HOURS', ['BD']).sendDays).toEqual([0, 1, 2, 3, 4]);
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), saturday)).toBe('আগামীকাল (রবিবার) সকাল ৯টা');
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['DE']), saturday)).toBe('সোমবার সকাল ৯টা (তাদের দেশের সময়)');
+    expect(nextOpeningBn(sendTimes('ANY_TIME', ['BD']), saturday)).toBeNull();
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-27T04:00:00Z'))).toBeNull();
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-27T01:00:00Z'))).toBe('আজ সকাল ৯টা');
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-31T12:00:00Z'))).toBe('রবিবার সকাল ৯টা');
+    expect(nextOpeningBn({ ...sendTimes('ANY_TIME', ['BD']), sendDays: [6], sendWindowStart: '13:05' }, saturday)).toBe('আজ দুপুর ১:০৫');
+    const waiting = { id: '3', name: 'C', status: 'RUNNING', sendStats: { today: 0 }, ...sendTimes('OFFICE_HOURS', ['BD']) } as never;
+    expect(todayItems(0, [waiting], saturday)[0].text).toContain('আগামীকাল (রবিবার) সকাল ৯টা থেকে');
+    const closed = ready();
+    closed.campaign = { ...closed.campaign, sendDays: [(new Date().getUTCDay() + 3) % 7] };
+    expect(review({ ready: closed })).toContain('এখনই যাবে না');
+    expect(review({})).not.toContain('এখনই যাবে না');
   });
 
   it('lists what waits today', () => {

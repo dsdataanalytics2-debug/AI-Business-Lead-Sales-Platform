@@ -12,6 +12,8 @@
 - The worker now waits for Redis and starts sending by itself. It writes a heartbeat (45 s expiry); `GET /api/v1/email-campaigns/sender-status` reads it, and the dashboard, `/send` and the campaign pages show a red box with what to do while emails are not going out.
 - Verified in Chrome with a separate Redis: campaign started while Redis was down, Redis started, emails went out by themselves and the warning disappeared.
 
+- Office hours follow the working week of the country (Sunday to Thursday in Bangladesh and others; it was Monday to Friday everywhere). `/send` and the dashboard say when waiting emails go out. Cause: a campaign started on a Saturday looked broken.
+
 ## Earlier session (2026-12-25 — easy email page)
 - New page `/send` in plain Bangla for non-technical people: 1. give a CSV or paste emails, 2. write one email (or start from a sample), 3. look and send. It uses the normal campaign API, so suppression, lawful basis, countries, warm-up and the approval hash all still apply; the send button approves the version on the screen and starts it.
 - The importer accepts simple lists (`simpleList`): only an email column, no header row, country names such as "Germany". It also returns contacts already in the CRM, so a list can be used again.

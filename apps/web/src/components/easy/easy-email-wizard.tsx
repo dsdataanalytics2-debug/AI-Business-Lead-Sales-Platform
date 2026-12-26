@@ -25,8 +25,10 @@ import {
   countryLabel,
   decodeListFile,
   errorBn,
+  nextOpeningBn,
   prepareCampaign,
   processList,
+  sendTimes,
   unfilledParts,
   type EasyBasis,
   type EasyEmail,
@@ -247,14 +249,17 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
       setSent(true);
     });
 
+  const opening = ready && nextOpeningBn(ready.campaign, new Date());
+  const officeOpening = nextOpeningBn(sendTimes('OFFICE_HOURS', countries), new Date());
+
   if (sent && ready) {
     return (
       <div lang="bn" className="max-w-2xl mx-auto text-center p-8 rounded-2xl bg-emerald-950/30 border border-emerald-800 space-y-4">
         <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto" />
-        <h1 className="text-2xl font-bold text-white">পাঠানো শুরু হয়েছে</h1>
+        <h1 className="text-2xl font-bold text-white">{opening ? 'সব ঠিক আছে, email অপেক্ষায় আছে' : 'পাঠানো শুরু হয়েছে'}</h1>
         <p className="text-base text-slate-200">
           {bnNumber(ready.review.counts.ready)} জনের কাছে email যাবে, একটু একটু করে।{' '}
-          {ready.campaign.sendWindowStart === '09:00' ? 'তাদের দেশের অফিস সময়ে (সোম–শুক্র, সকাল ৯টা–বিকাল ৫টা) যাবে।' : 'কয়েক মিনিটের মধ্যে প্রথম email যাবে।'}
+          {opening ? `এখন তাদের অফিস বন্ধ। প্রথম email যাবে ${opening} থেকে। আপনাকে আর কিছু করতে হবে না।` : 'কয়েক মিনিটের মধ্যে প্রথম email যাবে।'}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link href={`/campaigns/${ready.campaign.id}`} className={primary}>
@@ -430,7 +435,10 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
             <legend className={question}>কখন যাবে?</legend>
             <label className={choice(when === 'OFFICE_HOURS')}>
               <input type="radio" name="easy-when" className="w-5 h-5 mt-0.5 shrink-0" checked={when === 'OFFICE_HOURS'} onChange={() => setWhen('OFFICE_HOURS')} />
-              তাদের দেশের অফিস সময়ে (ভালো ফল পেতে এটাই নিন)
+              <span>
+                তাদের দেশের অফিস সময়ে (ভালো ফল পেতে এটাই নিন)
+                {officeOpening && <span className="block text-amber-200">এখন অফিস বন্ধ, তাই আজই যাবে না। যাবে {officeOpening} থেকে।</span>}
+              </span>
             </label>
             <label className={choice(when === 'ANY_TIME')}>
               <input type="radio" name="easy-when" className="w-5 h-5 mt-0.5 shrink-0" checked={when === 'ANY_TIME'} onChange={() => setWhen('ANY_TIME')} />
@@ -498,6 +506,7 @@ export function ReviewStep(props: {
   const { ready, busy, confirmed } = props;
   const { counts, canApprove } = ready.review;
   const first = ready.preview;
+  const opening = nextOpeningBn(ready.campaign, new Date());
   const days = Math.ceil(counts.ready / Math.min(ready.campaign.dailyLimit, 50));
   return (
     <section className={card}>
@@ -506,6 +515,9 @@ export function ReviewStep(props: {
           <strong className="text-emerald-300">{bnNumber(counts.ready)} জন</strong> এই email পাবেন।
         </p>
         {counts.ready > 50 && <p className="text-base text-slate-300">প্রথম সপ্তাহে দিনে ৫০টা করে যায়, তাই সবার কাছে পৌঁছাতে সর্বোচ্চ {bnNumber(days)} দিন পাঠানো লাগতে পারে।</p>}
+        <p className={`text-base ${opening ? 'font-semibold text-amber-200' : 'text-slate-300'}`}>
+          {opening ? `এখনই যাবে না: প্রথম email যাবে ${opening} থেকে। এখনই পাঠাতে চাইলে পেছনে গিয়ে "এখন থেকেই" বাছুন।` : 'পাঠান চাপলে কয়েক মিনিটের মধ্যে প্রথম email যাবে।'}
+        </p>
         {Object.entries(counts.blockedByReason).map(([reason, n]) => (
           <p key={reason} className="text-base text-amber-200">
             {bnNumber(n)} জন পাবেন না: {BLOCK_REASON_BN[reason] ?? reason}
