@@ -66,6 +66,8 @@ const envSchema = z.object({
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   /** Signs unsubscribe links in outreach email (same value in API and worker; 32+ chars). */
   UNSUBSCRIBE_TOKEN_SECRET: z.string().optional(),
+  /** Address customers reach the API at (same value as the worker). Unset = opens, clicks and PDF views cannot be counted. */
+  PUBLIC_API_URL: z.string().optional(),
   /** ARN of the SNS topic that carries SES events; the SES webhook accepts only this topic. Off when unset. */
   SES_SNS_TOPIC_ARN: z
     .string()

@@ -37,6 +37,7 @@ export function createNodemailerTransport(settings: SmtpTransportSettings): Smtp
         replyTo: message.replyTo,
         subject: message.subject,
         text: message.text,
+        ...(message.html ? { html: message.html } : {}),
         messageId: message.messageId,
         inReplyTo: message.inReplyTo,
         references: message.references,

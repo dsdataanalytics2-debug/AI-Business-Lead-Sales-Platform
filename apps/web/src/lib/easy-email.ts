@@ -178,33 +178,86 @@ const ZONES: Record<string, string> = {
   PT: 'Europe/Lisbon', GR: 'Europe/Athens', RO: 'Europe/Bucharest', HU: 'Europe/Prague', SK: 'Europe/Prague', SI: 'Europe/Vienna', HR: 'Europe/Vienna'
 };
 
+/** Countries whose working week is Sunday to Thursday. */
+const SUNDAY_WEEK = new Set(['BD', 'SA', 'KW', 'QA', 'BH', 'OM', 'JO', 'IQ', 'EG', 'DZ', 'LY', 'SY', 'YE', 'IL']);
+
+export interface SendTimes {
+  timezone: string;
+  sendWindowStart: string;
+  sendWindowEnd: string;
+  sendDays: number[];
+}
+
+/** Office hours follow the country with the most contacts. */
+export function sendTimes(when: EasyEmail['when'], countries: readonly string[]): SendTimes {
+  const main = countries[0] ?? '';
+  const timezone = ZONES[main] ?? 'Asia/Dhaka';
+  if (when === 'ANY_TIME') return { timezone, sendWindowStart: '00:00', sendWindowEnd: '23:59', sendDays: [0, 1, 2, 3, 4, 5, 6] };
+  return { timezone, sendWindowStart: '09:00', sendWindowEnd: '17:00', sendDays: SUNDAY_WEEK.has(main) ? [0, 1, 2, 3, 4] : [1, 2, 3, 4, 5] };
+}
+
+const DAYS_BN = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+const toMinutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+
+function clockBn(hm: string): string {
+  const [h, m] = [Number(hm.slice(0, 2)), Number(hm.slice(3, 5))];
+  const part = h < 5 ? 'রাত' : h < 12 ? 'সকাল' : h < 15 ? 'দুপুর' : h < 18 ? 'বিকাল' : h < 20 ? 'সন্ধ্যা' : 'রাত';
+  return `${part} ${bnNumber(h % 12 || 12)}${m ? `:${bnNumber(m).padStart(2, '০')}` : 'টা'}`;
+}
+
+/** "রবিবার সকাল ৯টা" when emails wait for the next sending time; null when they can go now. */
+export function nextOpeningBn(t: SendTimes, now: Date): string | null {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: t.timezone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const today = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  const start = toMinutes(t.sendWindowStart);
+  if (t.sendDays.includes(today) && minutes >= start && minutes < toMinutes(t.sendWindowEnd)) return null;
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const day = (today + ahead) % 7;
+    if (!t.sendDays.includes(day) || (ahead === 0 && minutes >= start)) continue;
+    const name = ahead === 0 ? 'আজ' : ahead === 1 ? `আগামীকাল (${DAYS_BN[day]})` : DAYS_BN[day];
+    return `${name} ${clockBn(t.sendWindowStart)}${t.timezone === 'Asia/Dhaka' ? '' : ' (তাদের দেশের সময়)'}`;
+  }
+  return null;
+}
+
 export interface EasyEmail {
   productId: string | null;
+  demoLibraryItemId: string | null;
   subject: string;
   body: string;
   reminder: string | null;
+  fileId: string | null;
   when: 'OFFICE_HOURS' | 'ANY_TIME';
   perDay: number;
 }
 
-/** Office hours follow the country with the most contacts. */
+const PDF_FIELD = /\{\{\s*pdf_link\s*(?:\|[^{}]*)?\}\}/i;
+
+/** Puts "PDF: <link>" before the closing lines, unless the person placed it already. */
+export function withPdfLine(body: string): string {
+  if (PDF_FIELD.test(body)) return body;
+  const parts = body.trimEnd().split(/\n[ \t]*\n/);
+  const closing = parts.length > 1 && /\{\{\s*sender_name/i.test(parts[parts.length - 1]!) ? parts.pop() : null;
+  return [...parts, 'PDF: {{pdf_link}}', ...(closing ? [closing] : [])].join('\n\n');
+}
+
 export function buildCampaignForm(email: EasyEmail, countries: readonly string[], basis: EasyBasis, now: Date): EmailCampaignForm {
-  const office = email.when === 'OFFICE_HOURS';
   return {
     name: `${email.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Email'} · ${now.toISOString().slice(0, 10)}`,
     productId: email.productId,
-    demoLibraryItemId: null,
+    demoLibraryItemId: email.demoLibraryItemId,
     allowedCountries: [...countries],
     // The person said where this whole list comes from; contacts saved earlier without a note are covered by that answer.
     unknownBasisPolicy: basis === 'LEGITIMATE_INTEREST' ? UnknownBasisPolicy.TREAT_AS_LEGITIMATE_INTEREST : UnknownBasisPolicy.BLOCK,
     dailyLimit: email.perDay,
-    timezone: (countries[0] && ZONES[countries[0]]) || 'Asia/Dhaka',
-    sendWindowStart: office ? '09:00' : '00:00',
-    sendWindowEnd: office ? '17:00' : '23:59',
-    sendDays: office ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
+    ...sendTimes(email.when, countries),
     trackClicks: true,
+    trackOpens: true,
+    fileId: email.fileId,
     steps: [
-      { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.body },
+      { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.fileId ? withPdfLine(email.body) : email.body },
       ...(email.reminder ? [{ delayDays: 3, subjectTemplate: `Re: ${email.subject}`.slice(0, 200), bodyTemplate: email.reminder }] : [])
     ]
   };

@@ -27,6 +27,7 @@ import {
 } from '@leadmate/shared';
 import {
   buildCampaignTemplateValues,
+  findTemplatePlaceholders,
   checkCampaignRecipient,
   computeCampaignApprovalHash,
   pauseEmailCampaign,
@@ -38,6 +39,7 @@ import {
   type CampaignTemplateValues
 } from '@leadmate/core';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { isTrackingReady } from './campaign-tracking-config.js';
 import { suppressionService } from './suppression.service.js';
 
 export interface EmailCampaignContext {
@@ -54,6 +56,7 @@ const campaignInclude = {
   steps: { orderBy: { stepNumber: 'asc' } },
   product: { select: { name: true } },
   demoLibraryItem: { select: { title: true, demoUrl: true, status: true } },
+  file: { select: { id: true, fileName: true, sizeBytes: true } },
   approvedByUser: { select: { name: true } },
   organization: { select: { name: true } }
 } satisfies Prisma.EmailCampaignInclude;
@@ -89,8 +92,13 @@ export class EmailCampaignService {
   private async assertReferences(
     productId: string | null | undefined,
     demoLibraryItemId: string | null | undefined,
+    fileId: string | null | undefined,
     organizationId: string
   ): Promise<void> {
+    if (fileId) {
+      const file = await prisma.emailCampaignFile.findFirst({ where: { id: fileId, organizationId }, select: { id: true } });
+      if (!file) throw new ValidationError('The PDF was not found');
+    }
     if (productId) {
       const product = await prisma.product.findFirst({ where: { id: productId, organizationId }, select: { id: true } });
       if (!product) throw new ValidationError('Product not found in this organization');
@@ -218,6 +226,8 @@ export class EmailCampaignService {
       sendDays: c.sendDays,
       pauseReason: c.pauseReason,
       trackClicks: c.trackClicks,
+      trackOpens: c.trackOpens,
+      file: c.file,
       startedAt: c.startedAt,
       pausedAt: c.pausedAt,
       completedAt: c.completedAt,
@@ -250,7 +260,7 @@ export class EmailCampaignService {
     lead: { name: string; city: string; country: string; category: string }
   ): CampaignTemplateValues {
     return buildCampaignTemplateValues(
-      { organizationName: campaign.organization.name, demo: campaign.demoLibraryItem },
+      { organizationName: campaign.organization.name, demo: campaign.demoLibraryItem, file: campaign.file },
       lead
     );
   }
@@ -278,7 +288,7 @@ export class EmailCampaignService {
   async create(input: CreateEmailCampaignInput, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
     const errors = templateErrors(input.steps);
     if (errors.length > 0) throw new ValidationError(errors[0], { problems: errors });
-    await this.assertReferences(input.productId, input.demoLibraryItemId, ctx.organizationId);
+    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, ctx.organizationId);
 
     const id = await prisma.$transaction(async (tx) => {
       const campaign = await tx.emailCampaign.create({
@@ -296,6 +306,8 @@ export class EmailCampaignService {
           sendWindowEnd: input.sendWindowEnd,
           sendDays: input.sendDays,
           trackClicks: input.trackClicks,
+          trackOpens: input.trackOpens,
+          fileId: input.fileId,
           steps: {
             // organizationId comes from the campaign (composite relation).
             create: input.steps.map((step, index) => ({
@@ -344,7 +356,7 @@ export class EmailCampaignService {
       const errors = templateErrors(input.steps);
       if (errors.length > 0) throw new ValidationError(errors[0], { problems: errors });
     }
-    await this.assertReferences(input.productId, input.demoLibraryItemId, ctx.organizationId);
+    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, ctx.organizationId);
     const start = input.sendWindowStart ?? campaign.sendWindowStart;
     const end = input.sendWindowEnd ?? campaign.sendWindowEnd;
     const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -365,6 +377,8 @@ export class EmailCampaignService {
       if (input.sendWindowEnd !== undefined) data.sendWindowEnd = input.sendWindowEnd;
       if (input.sendDays !== undefined) data.sendDays = input.sendDays;
       if (input.trackClicks !== undefined) data.trackClicks = input.trackClicks;
+      if (input.trackOpens !== undefined) data.trackOpens = input.trackOpens;
+      if (input.fileId !== undefined) data.fileId = input.fileId;
 
       // Guarded on status, so a campaign that started meanwhile is not changed.
       const updated = await tx.emailCampaign.updateMany({
@@ -583,6 +597,8 @@ export class EmailCampaignService {
         lastSentAt: r.lastSentAt,
         clickCount: r.clickCount,
         firstClickedAt: r.firstClickedAt,
+        openCount: r.openCount,
+        fileViewCount: r.fileViewCount,
         repliedAt: r.repliedAt
       })),
       total,
@@ -630,6 +646,11 @@ export class EmailCampaignService {
     if (campaign.steps.length === 0) problems.push('Add the first email');
     problems.push(...templateErrors(campaign.steps));
     if (campaign.demoLibraryItemId && campaign.demoLibraryItem?.status !== 'ACTIVE') problems.push('The chosen demo is archived');
+    const linksPdf = campaign.steps.some((s) => findTemplatePlaceholders(s.bodyTemplate).some((p) => p.name === 'pdf_link'));
+    if (campaign.file && !linksPdf) problems.push('A PDF is chosen, but no email contains {{pdf_link}}');
+    if (campaign.file && linksPdf && !isTrackingReady()) {
+      problems.push('The PDF cannot be sent yet: customers can open it only when the app is online (PUBLIC_API_URL)');
+    }
     if (counts.ready === 0) problems.push('No contact is ready to receive this campaign');
 
     const reviewHash = computeCampaignApprovalHash({
@@ -647,7 +668,9 @@ export class EmailCampaignService {
         end: campaign.sendWindowEnd,
         days: campaign.sendDays
       },
-      trackClicks: campaign.trackClicks
+      trackClicks: campaign.trackClicks,
+      trackOpens: campaign.trackOpens,
+      fileId: campaign.fileId
     });
     return { campaignId: id, counts, reviewHash, canApprove: problems.length === 0, problems };
   }

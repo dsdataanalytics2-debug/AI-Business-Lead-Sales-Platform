@@ -3,17 +3,20 @@
 /** Pick a product, press one button, get an email draft to edit. Nothing is saved or sent here. */
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Sparkles } from 'lucide-react';
-import { DRAFT_LANGUAGES, ProductStatus, suggestDraftLanguage, type CampaignEmailDraftDto, type DraftLanguage, type ProductDto } from '@leadmate/shared';
+import { DRAFT_LANGUAGES, ProductStatus, suggestDraftLanguage, type CampaignEmailDraftDto, type DemoLibraryItemDto, type DraftLanguage, type ProductDto } from '@leadmate/shared';
 import { apiClient } from '@/lib/api-client';
+import { demoLibraryApi } from '@/lib/demo-library-api';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
 import { countryLabel, errorBn } from '@/lib/easy-email';
 
-/** Chosen when the thing to sell is not in the product list. */
+/** Chosen when the thing to sell is in neither list. */
 const OTHER = 'OTHER';
+const DEMO = 'demo:';
 
 export interface AiDraftState {
   /** Saved product; empty for nothing chosen or OTHER. */
   productId: string;
+  demoId: string;
   other: boolean;
   productName: string;
   details: string;
@@ -23,7 +26,21 @@ export interface AiDraftState {
   draft: CampaignEmailDraftDto | null;
 }
 
-export const EMPTY_AI_DRAFT: AiDraftState = { productId: '', other: false, productName: '', details: '', link: '', language: '', draft: null };
+export const EMPTY_AI_DRAFT: AiDraftState = { productId: '', demoId: '', other: false, productName: '', details: '', link: '', language: '', draft: null };
+
+type Products = readonly Pick<ProductDto, 'id' | 'productUrl'>[];
+type Demos = readonly Pick<DemoLibraryItemDto, 'id' | 'productId' | 'demoUrl'>[];
+
+/** The link of the choice is filled in, but never over a link the person typed. */
+export function chooseSubject(state: AiDraftState, value: string, products: Products, demos: Demos): AiDraftState {
+  const linkOf = (productId: string, demoId: string) =>
+    (demoId ? demos.find((d) => d.id === demoId)?.demoUrl : products.find((p) => p.id === productId)?.productUrl) ?? '';
+  const demo = value.startsWith(DEMO) ? demos.find((d) => DEMO + d.id === value) : undefined;
+  const demoId = demo?.id ?? '';
+  const productId = demo ? (demo.productId ?? '') : (products.find((p) => p.id === value)?.id ?? '');
+  const typed = state.link !== '' && state.link !== linkOf(state.productId, state.demoId);
+  return { ...state, productId, demoId, other: value === OTHER, link: typed ? state.link : linkOf(productId, demoId) };
+}
 
 const LANGUAGE_BN: Record<DraftLanguage, string> = {
   en: 'ইংরেজি', bn: 'বাংলা', de: 'জার্মান', fr: 'ফরাসি', es: 'স্প্যানিশ', it: 'ইতালিয়ান', nl: 'ডাচ', pt: 'পর্তুগিজ', sv: 'সুইডিশ',
@@ -73,6 +90,7 @@ export function AiDraftPanel(props: {
 }) {
   const { state, countries } = props;
   const [products, setProducts] = useState<ProductDto[]>([]);
+  const [demos, setDemos] = useState<DemoLibraryItemDto[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const working = useRef(false);
@@ -83,6 +101,10 @@ export function AiDraftPanel(props: {
       .listProducts({ limit: 100, status: ProductStatus.ACTIVE })
       .then((r) => open && setProducts(r.products))
       .catch(() => undefined); // The product can still be typed in.
+    demoLibraryApi
+      .list({ status: 'ACTIVE' })
+      .then((list) => open && setDemos(list))
+      .catch(() => undefined);
     return () => {
       open = false;
     };
@@ -90,7 +112,7 @@ export function AiDraftPanel(props: {
 
   const set = (part: Partial<AiDraftState>) => props.onState({ ...state, ...part });
   const language = state.language || suggestDraftLanguage(countries);
-  const canWrite = Boolean(state.productId || (state.other && state.productName.trim()));
+  const canWrite = Boolean(state.demoId || state.productId || (state.other && state.productName.trim()));
 
   async function write() {
     if (working.current) return;
@@ -101,6 +123,7 @@ export function AiDraftPanel(props: {
     try {
       const draft = await emailCampaignApi.aiDraft({
         productId: state.productId || null,
+        demoLibraryItemId: state.demoId || null,
         ...(state.other ? { productName: state.productName } : {}),
         details: state.details,
         link: state.link,
@@ -123,24 +146,33 @@ export function AiDraftPanel(props: {
       <legend className="px-2 text-lg font-bold text-white">AI দিয়ে email লেখান</legend>
       <div>
         <label htmlFor="ai-product" className={label}>
-          কোন product নিয়ে email?
+          কী নিয়ে email?
         </label>
         <select
           id="ai-product"
           className={input}
-          value={state.other ? OTHER : state.productId}
-          onChange={(e) => {
-            const id = e.target.value;
-            const product = products.find((p) => p.id === id);
-            set({ productId: product?.id ?? '', other: id === OTHER, link: product?.productUrl ?? '' });
-          }}
+          value={state.other ? OTHER : state.demoId ? DEMO + state.demoId : state.productId}
+          onChange={(e) => props.onState(chooseSubject(state, e.target.value, products, demos))}
         >
           <option value="">বেছে নিন</option>
-          {products.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+          {demos.length > 0 && (
+            <optgroup label="Demo">
+              {demos.map((d) => (
+                <option key={d.id} value={DEMO + d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {products.length > 0 && (
+            <optgroup label="Product">
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
           <option value={OTHER}>অন্য কিছু (নাম লিখে দেব)</option>
         </select>
       </div>

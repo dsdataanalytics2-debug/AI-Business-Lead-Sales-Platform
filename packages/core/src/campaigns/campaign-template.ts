@@ -11,6 +11,7 @@ export const CAMPAIGN_TEMPLATE_VARIABLES = [
   'category',
   'demo_link',
   'demo_title',
+  'pdf_link',
   'sender_name'
 ] as const;
 

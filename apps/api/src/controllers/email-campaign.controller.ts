@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   campaignEmailDraftSchema,
   createEmailCampaignSchema,
+  emailResultsQuerySchema,
   updateEmailCampaignSchema,
   addEmailCampaignRecipientsSchema,
   approveEmailCampaignSchema,
@@ -11,6 +12,10 @@ import {
   pauseEmailCampaignSchema
 } from '@leadmate/shared';
 import { campaignEmailDraftService } from '../services/campaign-email-draft.service.js';
+import { getCampaignSenderStatus } from '../services/campaign-sender-status.service.js';
+import { sendPdf } from '../routes/campaign-tracking.routes.js';
+import { emailCampaignFileService } from '../services/email-campaign-file.service.js';
+import { isTrackingReady } from '../services/campaign-tracking-config.js';
 import { emailCampaignReportService } from '../services/email-campaign-report.service.js';
 import { emailCampaignService, type EmailCampaignContext } from '../services/email-campaign.service.js';
 
@@ -41,9 +46,27 @@ export const emailCampaignController = {
     res.status(201).json({ data: await emailCampaignService.create(input, ctx(req)) });
   }),
 
+  senderStatus: wrap(async (_req, res) => {
+    res.status(200).json({ data: { status: await getCampaignSenderStatus(), trackingReady: isTrackingReady() } });
+  }),
+
   aiDraft: wrap(async (req, res) => {
     const input = campaignEmailDraftSchema.parse(req.body);
     res.status(200).json({ data: await campaignEmailDraftService.draft(input, ctx(req)) });
+  }),
+
+  results: wrap(async (req, res) => {
+    const { days } = emailResultsQuerySchema.parse(req.query);
+    res.status(200).json({ data: await emailCampaignReportService.results(days, ctx(req)) });
+  }),
+
+  uploadFile: wrap(async (req, res) => {
+    const name = z.string().max(300).catch('').parse(req.query.name);
+    res.status(201).json({ data: await emailCampaignFileService.upload(req.body, name, ctx(req)) });
+  }),
+
+  file: wrap(async (req, res) => {
+    sendPdf(res, await emailCampaignFileService.content(uuid.parse(req.params.fileId), ctx(req)));
   }),
 
   get: wrap(async (req, res) => {

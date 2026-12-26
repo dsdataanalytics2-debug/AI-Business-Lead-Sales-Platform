@@ -28,7 +28,8 @@ import {
   resolveCampaignEmailProvider,
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
-import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, sesMessageIdDomain } from '@leadmate/core';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, isPublicUrl, sesMessageIdDomain } from '@leadmate/core';
+import { startSenderHeartbeat, waitForRedis } from './config/sender-heartbeat.js';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
 
@@ -50,21 +51,24 @@ export {
 async function startWorker() {
   logger.info({ prefix: REDIS_PREFIX }, 'Starting LeadMate Worker service...');
 
-  // Fail-fast check on startup for Redis connectivity
-  const probe = new Redis(REDIS_URL, {
-    maxRetriesPerRequest: null,
-    connectTimeout: 5000,
-    retryStrategy: () => null
+  // Nothing can be sent without Redis: say so clearly and start as soon as it answers.
+  await waitForRedis({
+    ping: async () => {
+      const probe = new Redis(REDIS_URL, { maxRetriesPerRequest: null, connectTimeout: 5000, retryStrategy: () => null });
+      probe.on('error', () => undefined); // ping() rejects with the reason.
+      try {
+        await probe.ping();
+      } finally {
+        probe.disconnect();
+      }
+    },
+    onUnavailable: (err, attempt) => {
+      if (attempt === 1 || attempt % 12 === 0) {
+        logger.error({ error: err.message, attempt }, 'Redis is not reachable: NO EMAIL IS SENT until it is started. Trying again every 5 seconds.');
+      }
+    }
   });
-
-  try {
-    const ping = await probe.ping();
-    logger.info({ ping }, 'Redis connectivity verified at startup');
-    await probe.quit();
-  } catch (err) {
-    logger.fatal({ error: (err as Error).message }, 'Fatal: Redis unreachable at worker startup. Exiting.');
-    process.exit(1);
-  }
+  logger.info('Redis connectivity verified at startup');
 
   logger.info(
     { workerPid: process.pid, queues: ['maintenance', 'outreach-delivery'] },
@@ -99,15 +103,17 @@ async function startWorker() {
       (workerEnv.OUTREACH_EMAIL_PROVIDER === 'resend' ? workerEnv.RESEND_FROM_EMAIL : undefined) ??
       'mock-sender@leadmate.local';
     const emailProvider = resolveCampaignEmailProvider();
+    const trackingUrl = isPublicUrl(workerEnv.PUBLIC_API_URL) ? workerEnv.PUBLIC_API_URL : null;
+    if (!trackingUrl) logger.warn('PUBLIC_API_URL is not a public address: links are sent as written; clicks, opens and PDF views are not counted, and campaigns with a PDF link cannot be sent.');
     campaignSendQueue = createCampaignSendQueue();
     campaignSendWorker = createCampaignSendWorker({
       sender: new CampaignMessageSender({
         provider: emailProvider,
         sesMessageIdDomain: sesMessageIdDomain(workerEnv.SMTP_HOST),
-        ...(workerEnv.PUBLIC_API_URL && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
+        ...(trackingUrl && workerEnv.UNSUBSCRIBE_TOKEN_SECRET && workerEnv.UNSUBSCRIBE_TOKEN_SECRET.length >= 32
           ? {
               linkTracking: {
-                baseUrl: workerEnv.PUBLIC_API_URL,
+                baseUrl: trackingUrl,
                 secret: deriveCampaignClickSecret(workerEnv.UNSUBSCRIBE_TOKEN_SECRET)
               }
             }
@@ -136,9 +142,16 @@ async function startWorker() {
     logger.info('Campaign sending is off (CAMPAIGN_SENDING_ENABLED is not true)');
   }
 
+  const stopHeartbeat = startSenderHeartbeat({
+    redis: createRedisConnection({ name: 'sender-heartbeat' }),
+    prefix: REDIS_PREFIX,
+    sendingEnabled: workerEnv.CAMPAIGN_SENDING_ENABLED
+  });
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down worker gracefully...');
     try {
+      stopHeartbeat();
       stopBouncePoller?.();
       stopCampaignScheduler?.();
       await campaignSendWorker?.close();

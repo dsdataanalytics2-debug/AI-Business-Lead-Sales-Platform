@@ -24,6 +24,7 @@ export function countryDisplayName(code: string | null | undefined): string | nu
 export interface CampaignTemplateContext {
   readonly organizationName: string;
   readonly demo: { readonly title: string; readonly demoUrl: string; readonly status: string } | null;
+  readonly file?: { readonly fileName: string } | null;
 }
 
 export function buildCampaignTemplateValues(
@@ -38,6 +39,8 @@ export function buildCampaignTemplateValues(
     category: lead.category,
     demo_link: demoActive ? campaign.demo?.demoUrl : null,
     demo_title: demoActive ? campaign.demo?.title : null,
+    // Each contact gets an own link when the email is sent; previews show the file name.
+    pdf_link: campaign.file ? `[PDF: ${campaign.file.fileName}]` : null,
     sender_name: campaign.organizationName
   };
 }

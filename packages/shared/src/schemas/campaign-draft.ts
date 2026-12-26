@@ -51,7 +51,9 @@ const optionalText = (max: number) =>
 export const campaignEmailDraftSchema = z
   .object({
     productId: z.string().uuid('Invalid product').nullable().optional().transform((v) => v ?? null),
-    /** For something that is not in the product list. */
+    /** A demo from the Demo Library, used instead of a product. */
+    demoLibraryItemId: z.string().uuid('Invalid demo').nullable().optional().transform((v) => v ?? null),
+    /** For something that is in neither list. */
     productName: optionalText(200),
     /** What the person wants the email to say, in any language. */
     details: optionalText(2000),
@@ -67,7 +69,7 @@ export const campaignEmailDraftSchema = z
     useContactName: z.boolean().default(false)
   })
   .strict()
-  .refine((v) => v.productId || v.productName, { path: ['productName'], message: 'Choose a product or write its name' });
+  .refine((v) => v.productId || v.demoLibraryItemId || v.productName, { path: ['productName'], message: 'Choose a demo or product, or write its name' });
 export type CampaignEmailDraftInput = z.infer<typeof campaignEmailDraftSchema>;
 
 export type CampaignDraftWarning = { code: 'UNKNOWN_AMOUNT' | 'UNKNOWN_LINK'; value: string };

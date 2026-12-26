@@ -9,7 +9,7 @@
  * failing every contact, and a contact's bad address stops only that contact.
  */
 import defaultPrisma, { type PrismaClient } from '@leadmate/db';
-import { OutreachChannel } from '@leadmate/shared';
+import { OutreachChannel, canTrackOpens } from '@leadmate/shared';
 import type { OutreachDeliveryProvider } from '../outreach/interfaces.js';
 import { SES_MESSAGE_ID_RE } from '../outreach/smtp-email-provider.js';
 import { OutreachDeliveryProviderError, OutreachProviderErrorCode } from '../outreach/errors.js';
@@ -23,6 +23,8 @@ import {
 import { checkCampaignHealth } from './campaign-events.js';
 import { addDays, CAMPAIGN_SEND_RETRY } from './campaign-pacing.js';
 import { rewriteCampaignLinks } from './campaign-links.js';
+import { findTemplatePlaceholders } from './campaign-template.js';
+import { campaignTrackUrl } from './campaign-tracking.js';
 
 export type CampaignSendOutcome =
   | 'SENT'
@@ -111,7 +113,8 @@ export class CampaignMessageSender {
           include: {
             steps: { orderBy: { stepNumber: 'asc' } },
             organization: { select: { name: true } },
-            demoLibraryItem: { select: { title: true, demoUrl: true, status: true } }
+            demoLibraryItem: { select: { title: true, demoUrl: true, status: true } },
+            file: { select: { fileName: true } }
           }
         },
         recipient: {
@@ -150,7 +153,7 @@ export class CampaignMessageSender {
       now
     );
     const templateValues = buildCampaignTemplateValues(
-      { organizationName: campaign.organization.name, demo: campaign.demoLibraryItem },
+      { organizationName: campaign.organization.name, demo: campaign.demoLibraryItem, file: campaign.file },
       recipient.lead
     );
     const step = campaign.steps.find((s) => s.stepNumber === message.stepNumber);
@@ -174,15 +177,27 @@ export class CampaignMessageSender {
     }
 
     const [rendered] = renderCampaignEmails([step], templateValues);
+    const hasFileLink = Boolean(campaign.file) && findTemplatePlaceholders(step.bodyTemplate).some((p) => p.name === 'pdf_link');
+    if (hasFileLink && !this.linkTracking) {
+      // The customer could not open the PDF: keep the contact due and let a person decide.
+      const reason = 'Paused automatically: the PDF link needs a public address of the app (PUBLIC_API_URL).';
+      await this.pauseAndKeepDue(message, campaign.id, reason, now);
+      return { messageId, outcome: 'PAUSED', reason: 'PDF_LINK_NOT_PUBLIC' };
+    }
+    const fileUrl = hasFileLink && this.linkTracking ? campaignTrackUrl('file', message.id, this.linkTracking) : null;
+    const openPixelUrl =
+      campaign.trackOpens && this.linkTracking && this.provider.supportsOpenPixel && canTrackOpens(recipient.lead.country)
+        ? campaignTrackUrl('open', message.id, this.linkTracking)
+        : null;
     await this.prisma.emailCampaignMessage.update({
       where: { id: message.id },
-      data: { subject: rendered.subject, body: rendered.body }
+      data: { subject: rendered.subject, body: rendered.body, opensTracked: openPixelUrl !== null, fileLinked: fileUrl !== null }
     });
 
     // The stored body is the text a person approved; the sent body has tracked links.
-    let sendBody = rendered.body;
+    let sendBody = fileUrl ? renderCampaignEmails([step], { ...templateValues, pdf_link: fileUrl })[0].body : rendered.body;
     if (campaign.trackClicks && this.linkTracking) {
-      const tracked = rewriteCampaignLinks(rendered.body, { ...this.linkTracking, messageId: message.id });
+      const tracked = rewriteCampaignLinks(sendBody, { ...this.linkTracking, messageId: message.id, ...(fileUrl ? { keepUrl: fileUrl } : {}) });
       if (tracked.links.length > 0) {
         await this.prisma.emailCampaignLink.createMany({
           data: tracked.links.map((l) => ({
@@ -209,6 +224,7 @@ export class CampaignMessageSender {
         providerIdempotencyToken: message.id,
         subject: rendered.subject,
         body: sendBody,
+        ...(openPixelUrl ? { openPixelUrl } : {}),
         ...(thread.length > 0 ? { inReplyTo: thread[thread.length - 1], references: thread } : {})
       });
       await this.markSent(message, campaign.steps, result.providerName, result.replacedMessageId ?? result.providerMessageId, this.clock());
@@ -352,14 +368,23 @@ export class CampaignMessageSender {
     const reason = retryable
       ? `Paused automatically: the mail server failed ${attempts} times in a row (${safe}).`
       : `Paused automatically: ${safe}.`;
+    await this.pauseAndKeepDue(message, campaign.id, reason, now);
+    return { messageId: message.id, outcome: 'PAUSED', reason: code };
+  }
+
+  private async pauseAndKeepDue(
+    message: { id: string; organizationId: string; recipientId: string },
+    campaignId: string,
+    reason: string,
+    now: Date
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.emailCampaignMessage.deleteMany({ where: { id: message.id, status: 'SENDING' } });
       await tx.emailCampaignRecipient.updateMany({
-        where: { id: message.recipientId, organizationId: org, status: 'ACTIVE' },
+        where: { id: message.recipientId, organizationId: message.organizationId, status: 'ACTIVE' },
         data: { nextSendAt: now }
       });
-      await pauseEmailCampaign(tx, { campaignId: campaign.id, organizationId: org, reason, now });
+      await pauseEmailCampaign(tx, { campaignId, organizationId: message.organizationId, reason, now });
     });
-    return { messageId: message.id, outcome: 'PAUSED', reason: code };
   }
 }

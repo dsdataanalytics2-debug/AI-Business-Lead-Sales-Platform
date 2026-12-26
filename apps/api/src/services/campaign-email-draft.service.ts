@@ -30,6 +30,14 @@ export class CampaignEmailDraftService {
 
   private async facts(input: CampaignEmailDraftInput, organizationId: string): Promise<CampaignEmailDraftFacts> {
     const own = { details: input.details, link: input.link };
+    if (input.demoLibraryItemId) {
+      const demo = await prisma.demoLibraryItem.findFirst({
+        where: { id: input.demoLibraryItemId, organizationId, status: 'ACTIVE' },
+        select: { title: true, description: true, industries: true }
+      });
+      if (!demo) throw new ValidationError('Demo not found in this organization');
+      return { productName: demo.title, description: demo.description, targetMarket: demo.industries.join(', ') || null, ...own };
+    }
     if (!input.productId) return { productName: input.productName!, ...own };
     // Cost price, stock and internal notes stay out on purpose.
     const p = await prisma.product.findFirst({
@@ -104,8 +112,8 @@ export class CampaignEmailDraftService {
         organizationId: ctx.organizationId,
         userId: ctx.userId,
         action: 'email_campaign.ai_draft_generated',
-        entityType: 'Product',
-        entityId: input.productId,
+        entityType: input.demoLibraryItemId ? 'DemoLibraryItem' : 'Product',
+        entityId: input.demoLibraryItemId ?? input.productId,
         after: { countries: input.countries, language: input.language, model: result.model }
       }
     });

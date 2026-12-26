@@ -52,6 +52,8 @@ export interface EmailOutreachProviderSendInput extends BaseOutreachProviderSend
   /** Message-ID ("<id@host>") this email answers, so it stays in the customer's thread. */
   readonly inReplyTo?: string;
   readonly references?: readonly string[];
+  /** Invisible image that counts opens. Only for providers with supportsOpenPixel. */
+  readonly openPixelUrl?: string;
 }
 
 /**
@@ -95,6 +97,9 @@ export interface OutreachDeliveryProvider {
 
   /** Channel handled by this provider */
   readonly channel: OutreachChannel;
+
+  /** True when the provider can send an HTML version with the open-counting image. */
+  readonly supportsOpenPixel?: boolean;
 
   /**
    * Transmits message payload to external provider network.

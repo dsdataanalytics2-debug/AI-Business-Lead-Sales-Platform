@@ -5,14 +5,16 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BarChart3, Inbox, Send, Users } from 'lucide-react';
 import { EmailCampaignStatus, type EmailCampaignDto } from '@leadmate/shared';
+import { SenderWarning } from '@/components/easy/sender-warning';
+import { EmailResults } from '@/components/campaigns/email-results';
 import { campaignReplyApi } from '@/lib/campaign-reply-api';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
-import { bnNumber } from '@/lib/easy-email';
+import { bnNumber, nextOpeningBn } from '@/lib/easy-email';
 
 const ACTIONS = [
   { href: '/send', label: 'ইমেইল পাঠান', hint: 'CSV দিন, লিখুন, পাঠান', icon: Send, main: true },
   { href: '/campaigns?tab=replies', label: 'উত্তর দেখুন', hint: 'Customer কী লিখেছেন', icon: Inbox, main: false },
-  { href: '/campaigns', label: 'রিপোর্ট দেখুন', hint: 'কত গেল, কে click করলেন', icon: BarChart3, main: false },
+  { href: '/campaigns', label: 'রিপোর্ট দেখুন', hint: 'কে খুললেন, click করলেন, PDF দেখলেন', icon: BarChart3, main: false },
   { href: '/leads', label: 'Contact দেখুন', hint: 'সব customer-এর তালিকা', icon: Users, main: false }
 ];
 
@@ -22,12 +24,13 @@ export interface TodayItem {
   href: string;
 }
 
-export function todayItems(openReplies: number, campaigns: readonly Pick<EmailCampaignDto, 'id' | 'name' | 'status' | 'sendStats'>[]): TodayItem[] {
+export function todayItems(openReplies: number, campaigns: readonly Pick<EmailCampaignDto, 'id' | 'name' | 'status' | 'sendStats' | 'timezone' | 'sendWindowStart' | 'sendWindowEnd' | 'sendDays'>[], now = new Date()): TodayItem[] {
   const items: TodayItem[] = [];
   if (openReplies > 0) items.push({ key: 'replies', text: `${bnNumber(openReplies)} জন customer উত্তর দিয়েছেন। এখন আপনার পালা।`, href: '/campaigns?tab=replies' });
   for (const c of campaigns) {
     if (c.status === EmailCampaignStatus.PAUSED) items.push({ key: c.id, text: `"${c.name}" থেমে আছে। কেন থেমেছে দেখুন।`, href: `/campaigns/${c.id}` });
-    if (c.status === EmailCampaignStatus.RUNNING) items.push({ key: c.id, text: `"${c.name}" চলছে, আজ ${bnNumber(c.sendStats.today)}টি email গেছে।`, href: `/campaigns/${c.id}` });
+    const opening = c.status === EmailCampaignStatus.RUNNING ? nextOpeningBn(c, now) : null;
+    if (c.status === EmailCampaignStatus.RUNNING) items.push({ key: c.id, text: `"${c.name}" চলছে, আজ ${bnNumber(c.sendStats.today)}টি email গেছে।${opening ? ` এখন অফিস বন্ধ, বাকিগুলো যাবে ${opening} থেকে।` : ''}`, href: `/campaigns/${c.id}` });
   }
   return items;
 }
@@ -48,6 +51,7 @@ export function EasyHome() {
 
   return (
     <section lang="bn" aria-label="প্রতিদিনের কাজ" className="space-y-4">
+      <SenderWarning />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {ACTIONS.map((a) => (
           <Link
@@ -80,6 +84,7 @@ export function EasyHome() {
           </ul>
         )}
       </div>
+      <EmailResults />
     </section>
   );
 }

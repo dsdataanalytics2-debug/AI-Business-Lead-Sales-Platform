@@ -49,6 +49,21 @@ describe('AI campaign email draft', () => {
     );
   });
 
+  it('catches an invented web address without https, but not our own or normal text', () => {
+    const draft = finish({ subject: 'ki.lampen.de - Lampen', body: 'See shop.example.co now. Ours: https://shop.example/lamp. Works, e.g. at home.It is z.B. good. Mail a@fake.de' });
+    expect(draft.subject).toBe('[link] - Lampen');
+    expect(draft.body).toContain('See [link] now. Ours: https://shop.example/lamp. Works, e.g. at home.It is z.B. good.');
+    expect(draft.warnings.map((w) => w.value)).toEqual(['ki.lampen.de', 'shop.example.co']);
+    const own = finishCampaignEmailDraft(output({ body: 'Visit storemate.com.bd or https://storemate.com.bd/demo' }), { facts: { productName: 'S', link: 'https://storemate.com.bd/demo' }, useContactName: false });
+    expect(own.warnings).toEqual([]);
+  });
+
+  it('shows a Bangla meaning only when it is Bangla and the email is not', () => {
+    expect(finish({ meaningBn: 'Subject: Hello, we sell lamps' }).meaningBn).toBe('');
+    expect(finish({ body: 'আমরা বাতি বিক্রি করি', meaningBn: 'আমরা বাতি বিক্রি করি' }).meaningBn).toBe('');
+    expect(finish({ meaningBn: 'আমরা StoreMate বিক্রি করি https://shop.example/lamp' }).meaningBn).toContain('বিক্রি');
+  });
+
   it('never returns fields the campaign would refuse', () => {
     const draft = finish({ subject: 'Hi\r\n{{business_name|you}}', body: 'Hi {{first_name}} {{city}} {{ sender_name }} {{oops }} }}' });
     expect(draft.subject).toBe('Hi [business name]');

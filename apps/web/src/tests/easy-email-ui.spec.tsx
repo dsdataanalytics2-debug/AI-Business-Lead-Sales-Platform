@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createEmailCampaignSchema, type LeadImportReport } from '@leadmate/shared';
 import { findUnknownTemplateVariables } from '@leadmate/core';
 import { EasyEmailWizard, ListSummary, ReviewStep } from '../components/easy/easy-email-wizard';
-import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from '../components/easy/ai-draft-panel';
+import { AiDraftNotes, AiDraftPanel, EMPTY_AI_DRAFT, chooseSubject, type AiDraftState } from '../components/easy/ai-draft-panel';
+import { SenderWarningBox } from '../components/easy/sender-warning';
 import { ApiClientError } from '../lib/api-client';
 import { todayItems } from '../components/dashboard/easy-home';
 import { CountrySelect } from '../components/country-select';
@@ -16,8 +17,11 @@ import {
   buildCampaignForm,
   decodeListFile,
   errorBn,
+  nextOpeningBn,
+  sendTimes,
   mergeListReports,
   unfilledParts,
+  withPdfLine,
   type EasyEmail,
   type ReadyToSend
 } from '../lib/easy-email';
@@ -25,11 +29,11 @@ import {
 const report = (over: Partial<LeadImportReport>): LeadImportReport => ({
   dryRun: false, totalRows: 0, created: 0, createdLeadIds: [], existingLeadIds: [], countries: [], withoutName: 0, duplicates: [], rejected: [], columns: {}, ...over
 });
-const email: EasyEmail = { productId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, when: 'OFFICE_HOURS', perDay: 50 };
+const email: EasyEmail = { productId: null, demoLibraryItemId: null, subject: 'Hello {{business_name}}', body: 'Text', reminder: null, fileId: null, when: 'OFFICE_HOURS', perDay: 50 };
 
 const ready = (over: { ready?: number; blocked?: Record<string, number> } = {}) =>
   ({
-    campaign: { id: 'c1', dailyLimit: 50, sendWindowStart: '09:00' },
+    campaign: { id: 'c1', dailyLimit: 50, timezone: 'Asia/Dhaka', sendWindowStart: '00:00', sendWindowEnd: '23:59', sendDays: [0, 1, 2, 3, 4, 5, 6] },
     review: { campaignId: 'c1', reviewHash: 'h', canApprove: (over.ready ?? 2) > 0, problems: [], counts: { total: 3, ready: over.ready ?? 2, blocked: 1, blockedByReason: over.blocked ?? { SUPPRESSED: 1 }, byStatus: {} } },
     preview: { email: 'a@a.example', footerPreview: 'ZeroX, Tangail', emails: [{ stepNumber: 1, delayDays: 0, subject: 'Hi', body: '<b>x</b>' }] },
     recipients: [{ email: 'a@a.example' }, { email: 'b@b.example' }]
@@ -40,6 +44,22 @@ const review = (props: Partial<React.ComponentProps<typeof ReviewStep>>) =>
 
 describe('Easy email', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('puts the PDF link before the closing lines, once, and only when a PDF is chosen', () => {
+    expect(withPdfLine('Hello\n\nBest\n{{sender_name}}')).toBe('Hello\n\nPDF: {{pdf_link}}\n\nBest\n{{sender_name}}');
+    expect(withPdfLine('Hello')).toBe('Hello\n\nPDF: {{pdf_link}}');
+    expect(withPdfLine('See {{pdf_link}} now')).toBe('See {{pdf_link}} now');
+    const form = (fileId: string | null) => buildCampaignForm({ ...email, fileId }, ['BD'], 'CONSENT', new Date());
+    expect(form('f1')).toMatchObject({ fileId: 'f1', trackOpens: true, steps: [{ bodyTemplate: 'Text\n\nPDF: {{pdf_link}}' }] });
+    expect(form(null).steps[0].bodyTemplate).toBe('Text');
+  });
+
+  it('explains that a PDF needs the app to be online', () => {
+    const r = ready({ blocked: {} });
+    const html = review({ ready: { ...r, review: { ...r.review, canApprove: false, problems: ['The PDF cannot be sent yet: (PUBLIC_API_URL)'] } } });
+    expect(html).toContain('app online না হলে customer PDF-টা খুলতে পারবেন না');
+    expect(html).not.toContain('কেউ email পাওয়ার মতো অবস্থায় নেই');
+  });
 
   it('starts with the list and cannot go on before a list and its origin are given', () => {
     const html = renderToStaticMarkup(<EasyEmailWizard canSend />);
@@ -134,6 +154,19 @@ describe('Easy email', () => {
     expect(panel({ language: 'fr' })).toContain('value="fr" selected=""');
   });
 
+  it('AI draft: a demo brings its link; a link typed by hand is kept', () => {
+    const products = [{ id: 'p1', productUrl: null }, { id: 'p2', productUrl: 'https://p.example/2' }] as never;
+    const demos = [{ id: 'd1', productId: null, demoUrl: 'https://demo.example/a' }] as never;
+    const demo = chooseSubject(EMPTY_AI_DRAFT, 'demo:d1', products, demos);
+    expect(demo).toMatchObject({ demoId: 'd1', productId: '', other: false, link: 'https://demo.example/a' });
+    expect(chooseSubject(demo, 'p1', products, demos)).toMatchObject({ demoId: '', productId: 'p1', link: '' });
+    expect(chooseSubject(demo, 'p2', products, demos).link).toBe('https://p.example/2');
+    const typed = { ...EMPTY_AI_DRAFT, link: 'https://own.example' };
+    expect(chooseSubject(typed, 'demo:d1', products, demos).link).toBe('https://own.example');
+    expect(chooseSubject(typed, 'OTHER', products, demos)).toMatchObject({ other: true, link: 'https://own.example' });
+    expect(buildCampaignForm({ ...email, demoLibraryItemId: 'd1' }, ['DE'], 'CONSENT', new Date()).demoLibraryItemId).toBe('d1');
+  });
+
   it('AI draft: shows the Bangla meaning and what to check', () => {
     const html = renderToStaticMarkup(<AiDraftNotes draft={{ subject: 's', body: 'b', reminder: 'r', meaningBn: 'বাতির কথা', warnings: [{ code: 'UNKNOWN_AMOUNT', value: '50%' }] }} />);
     expect(html).toContain('বাতির কথা');
@@ -141,6 +174,31 @@ describe('Easy email', () => {
     expect(errorBn(new ApiClientError('CONFLICT', 'AI is not set up (Settings → AI Models)', 409))).toContain('Gemini key');
     expect(errorBn(new ApiClientError('EXTERNAL_SERVICE_ERROR', 'The AI could not write a draft this time. Try again.', 502))).toContain('আবার চাপুন');
     expect(buildCampaignForm({ ...email, productId: 'p1' }, ['DE'], 'CONSENT', new Date()).productId).toBe('p1');
+  });
+
+  it('warns only while emails are not going out', () => {
+    const box = (status: React.ComponentProps<typeof SenderWarningBox>['status']) => renderToStaticMarkup(<SenderWarningBox status={status} />);
+    expect(box(null) + box('RUNNING')).toBe('');
+    expect(box('REDIS_DOWN')).toContain('Start-Service Memurai');
+    for (const s of ['REDIS_DOWN', 'SENDER_DOWN', 'SWITCHED_OFF'] as const) expect(box(s)).toContain('এখন কোনো email যাচ্ছে না');
+  });
+
+  it('says when waiting emails go out, with the working week of the country', () => {
+    const saturday = new Date('2026-12-26T06:00:00Z');
+    expect(sendTimes('OFFICE_HOURS', ['BD']).sendDays).toEqual([0, 1, 2, 3, 4]);
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), saturday)).toBe('আগামীকাল (রবিবার) সকাল ৯টা');
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['DE']), saturday)).toBe('সোমবার সকাল ৯টা (তাদের দেশের সময়)');
+    expect(nextOpeningBn(sendTimes('ANY_TIME', ['BD']), saturday)).toBeNull();
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-27T04:00:00Z'))).toBeNull();
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-27T01:00:00Z'))).toBe('আজ সকাল ৯টা');
+    expect(nextOpeningBn(sendTimes('OFFICE_HOURS', ['BD']), new Date('2026-12-31T12:00:00Z'))).toBe('রবিবার সকাল ৯টা');
+    expect(nextOpeningBn({ ...sendTimes('ANY_TIME', ['BD']), sendDays: [6], sendWindowStart: '13:05' }, saturday)).toBe('আজ দুপুর ১:০৫');
+    const waiting = { id: '3', name: 'C', status: 'RUNNING', sendStats: { today: 0 }, ...sendTimes('OFFICE_HOURS', ['BD']) } as never;
+    expect(todayItems(0, [waiting], saturday)[0].text).toContain('আগামীকাল (রবিবার) সকাল ৯টা থেকে');
+    const closed = ready();
+    closed.campaign = { ...closed.campaign, sendDays: [(new Date().getUTCDay() + 3) % 7] };
+    expect(review({ ready: closed })).toContain('এখনই যাবে না');
+    expect(review({})).not.toContain('এখনই যাবে না');
   });
 
   it('lists what waits today', () => {

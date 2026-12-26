@@ -207,10 +207,10 @@ describe('Campaign report (M10 step F)', () => {
       expect.objectContaining({ stepNumber: 1, sent: 1, clicked: 1, replied: 1 }),
       expect.objectContaining({ stepNumber: 2, sent: 0 })
     ]);
-    expect(data.days).toEqual([{ date, sent: 1, clicked: 1, replied: 1 }]);
+    expect(data.days).toEqual([{ date, sent: 1, opened: 0, clicked: 1, pdfViewed: 0, replied: 1 }]);
     expect(data.links).toEqual([{ url: 'https://demo.storemate.example/tour?ref=mail', clicks: 3, contacts: 1 }]);
     expect(data.topics).toEqual([{ topic: 'PRICE_REQUEST', replies: 1 }]);
-    expect(data.countries).toEqual([{ country: 'DE', contacted: 1, clicked: 1, replied: 1, unsubscribed: 0, bounced: 0 }]);
+    expect(data.countries).toEqual([{ country: 'DE', contacted: 1, opened: 0, clicked: 1, pdfViewed: 0, replied: 1, unsubscribed: 0, bounced: 0 }]);
 
     const history = (await get(`${base}/recipients/${c.reply.recipientId}/timeline`)).body.data;
     expect(history.events.map((e: { type: string }) => e.type)).toEqual(['ADDED', 'SENT', 'CLICKED', 'REPLIED', 'ANSWERED']);

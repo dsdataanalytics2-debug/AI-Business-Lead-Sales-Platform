@@ -21,8 +21,8 @@ async function main() {
   // 1. Upsert default organization
   const defaultOrg = await prisma.organization.upsert({
     where: { id: '00000000-0000-0000-0000-000000000001' },
+    // The name is the owner's: it signs customer emails, so a new seed run must not reset it.
     update: {
-      name: 'LeadMate Default Org',
       timezone: defaultTimezone
     },
     create: {

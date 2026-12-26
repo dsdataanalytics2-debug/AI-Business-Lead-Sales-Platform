@@ -6,6 +6,8 @@ import {
   startCampaignSchedulerLoop,
   createCampaignTick
 } from '../workers/campaign-send.worker.js';
+import { isPublicUrl } from '@leadmate/core';
+import { startSenderHeartbeat, waitForRedis } from '../config/sender-heartbeat.js';
 import { outreachDeliveryWorker } from '../workers/outreach-delivery.worker.js';
 
 afterAll(async () => {
@@ -69,6 +71,31 @@ describe('campaign send worker (M10 step C)', () => {
     free();
     expect(ticks).toBe(1);
     expect(released).toEqual(['lock']);
+  });
+
+  it('tracks links only through an address customers can open', () => {
+    for (const url of ['https://app.zerox.example', 'http://191.215.55.212:4000', 'https://10.example.com']) expect(isPublicUrl(url)).toBe(true);
+    for (const url of [undefined, '', 'nonsense', 'ftp://a.example', 'http://localhost:4000', 'http://127.0.0.1:4000', 'http://192.168.0.5', 'http://172.20.1.1', 'http://10.0.0.2', 'http://[::1]:4000', 'http://pc.local']) {
+      expect(isPublicUrl(url)).toBe(false);
+    }
+  });
+
+  it('waits for Redis instead of stopping, and reports every failed try', async () => {
+    let tries = 0;
+    const failed: number[] = [];
+    await waitForRedis({ ping: async () => { if (++tries < 3) throw new Error('refused'); }, onUnavailable: (_e, n) => failed.push(n), retryMs: 1 });
+    expect(failed).toEqual([1, 2]);
+  });
+
+  it('writes a heartbeat that expires by itself, also when sending is off', async () => {
+    const calls: unknown[][] = [];
+    const redis = { set: async (...args: unknown[]) => (calls.push(args), 'OK') } as any;
+    startSenderHeartbeat({ redis, prefix: 'p', sendingEnabled: true })();
+    startSenderHeartbeat({ redis, prefix: 'p', sendingEnabled: false })();
+    expect(calls).toEqual([['p:campaign-sender:heartbeat', 'ON', 'EX', 45], ['p:campaign-sender:heartbeat', 'OFF', 'EX', 45]]);
+    const broken = startSenderHeartbeat({ redis: { set: async () => Promise.reject(new Error('down')) } as any, prefix: 'p', sendingEnabled: true });
+    await new Promise((r) => setTimeout(r, 5));
+    broken();
   });
 
   it('sends approved answers before scheduling, and an answer problem never stops the campaigns (step E)', async () => {

@@ -5,6 +5,7 @@ import prisma, { Role } from '@leadmate/db';
 import { ensureTestDatabase } from '@leadmate/db/test-guard';
 import { AIAuthError, AIQuotaError } from '@leadmate/ai';
 import { campaignEmailDraftSchema } from '@leadmate/shared';
+import { getCampaignSenderStatus, closeCampaignSenderStatus } from '../services/campaign-sender-status.service.js';
 import { createApp } from '../app.js';
 import { CampaignEmailDraftService } from '../services/campaign-email-draft.service.js';
 import { hashSessionToken } from '../lib/crypto.js';
@@ -54,6 +55,7 @@ describe('AI campaign email draft', () => {
   });
 
   afterAll(async () => {
+    await closeCampaignSenderStatus();
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
     await cleanup();
@@ -95,8 +97,40 @@ describe('AI campaign email draft', () => {
     expect(await prisma.auditLog.count({ where: { organizationId: ORG_ID, userId, action: 'email_campaign.ai_draft_generated' } })).toBe(1);
   });
 
+  it('writes from an active demo of the organization', async () => {
+    const demo = (organizationId: string, status = 'ACTIVE') =>
+      prisma.demoLibraryItem.create({ data: { organizationId, status, title: 'StoreMate shop', description: 'CRM with assistant', demoUrl: 'https://demo.example/shop', industries: ['retail'] } });
+    const prompts: string[] = [];
+    const service = new CampaignEmailDraftService({
+      aiContext,
+      provider: { generateStructured: async (prompt, schema) => (prompts.push(prompt), { data: schema.parse({ subject: 'S', body: 'See https://demo.example/shop', reminder: 'R' }), model: 'gemini-test' }) }
+    });
+    const ctx = { organizationId: ORG_ID, userId };
+    const own = await demo(ORG_ID);
+    const draft = await service.draft(input({ productId: null, demoLibraryItemId: own.id, link: own.demoUrl }), ctx);
+    expect(draft.warnings).toEqual([]);
+    expect(prompts[0]).toContain('Product: StoreMate shop');
+    expect(prompts[0]).toContain('CRM with assistant');
+    for (const bad of [await demo(OTHER_ORG_ID), await demo(ORG_ID, 'ARCHIVED')]) {
+      await expect(service.draft(input({ productId: null, demoLibraryItemId: bad.id }), ctx)).rejects.toThrow('Demo not found');
+    }
+  });
+
   it('does not use a product of another organization', async () => {
     await expect(failing(new Error('not reached')).draft(input({ productId: foreignProductId }), { organizationId: ORG_ID, userId })).rejects.toThrow('Product not found');
+  });
+
+  it('tells whether campaign emails are going out', async () => {
+    expect(await getCampaignSenderStatus(async () => 'ON')).toBe('RUNNING');
+    expect(await getCampaignSenderStatus(async () => 'OFF')).toBe('SWITCHED_OFF');
+    expect(await getCampaignSenderStatus(async () => null)).toBe('SENDER_DOWN');
+    expect(await getCampaignSenderStatus(async () => Promise.reject(new Error('down')))).toBe('REDIS_DOWN');
+    const url = '/api/v1/email-campaigns/sender-status';
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await request(app).get(url).set('Cookie', cookie('viewer'))).status).toBe(403);
+    const res = await request(app).get(url).set('Cookie', cookie('manager'));
+    expect(res.status).toBe(200);
+    expect(['RUNNING', 'SWITCHED_OFF', 'SENDER_DOWN', 'REDIS_DOWN']).toContain(res.body.data.status);
   });
 
   it('says what went wrong with the AI', async () => {

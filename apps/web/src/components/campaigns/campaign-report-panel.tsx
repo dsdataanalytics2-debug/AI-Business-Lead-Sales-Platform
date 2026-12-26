@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Download, Loader2, RefreshCw } from 'lucide-react';
-import type { EmailCampaignReportDto, EmailCampaignTimelineDto } from '@leadmate/shared';
+import { canTrackOpens, type EmailCampaignReportDto, type EmailCampaignTimelineDto } from '@leadmate/shared';
 import { emailCampaignApi } from '@/lib/email-campaign-api';
 import { REPLY_TOPIC_LABELS } from '@/lib/campaign-reply-api';
 
@@ -30,7 +30,7 @@ export function fillDays(days: readonly Day[]): Day[] {
   const out: Day[] = [];
   for (let t = first; t <= last; t += 86_400_000) {
     const date = new Date(t).toISOString().slice(0, 10);
-    out.push(byDate.get(date) ?? { date, sent: 0, clicked: 0, replied: 0 });
+    out.push(byDate.get(date) ?? { date, sent: 0, opened: 0, clicked: 0, pdfViewed: 0, replied: 0 });
   }
   return out;
 }
@@ -74,11 +74,11 @@ function DayColumns({ title, days, value }: { title: string; days: Day[]; value:
   );
 }
 
-function Tile({ label, value, note }: { label: string; value: number; note?: string }) {
+function Tile({ label, value, note }: { label: string; value: number | null; note?: string }) {
   return (
     <div className="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800">
       <p className="text-[11px] text-slate-400">{label}</p>
-      <p className="text-xl font-semibold text-white">{value.toLocaleString('en')}</p>
+      <p className="text-xl font-semibold text-white">{value === null ? '–' : value.toLocaleString('en')}</p>
       {note && <p className="text-[11px] text-slate-400">{note}</p>}
     </div>
   );
@@ -119,12 +119,32 @@ export function CampaignReportView({ report }: { report: EmailCampaignReportDto 
   const days = fillDays(report.days);
   if (t.emailsSent === 0) return <p className="text-xs text-slate-400">No email has been sent yet. The report fills in once sending starts.</p>;
   const of = (n: number) => `${percent(n, t.contacted)} of contacted`;
+  /** Share of the contacts that could be counted; a dash when nobody could. */
+  const counted = (label: string, n: number, base: number, never: string) => (
+    <Tile
+      label={label}
+      value={base === 0 && n === 0 ? null : n}
+      note={
+        base === 0 && n === 0
+          ? report.trackingReady
+            ? never
+            : 'Not counted yet: starts when the app is online'
+          : base === t.contacted || base === 0
+            ? of(n)
+            : `${percent(n, base)} of ${base} counted`
+      }
+    />
+  );
+  const showOpens = report.trackOpens && t.openTracked > 0;
+  const showPdf = t.pdfSent > 0;
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Tile label="Contacted" value={t.contacted} note={`of ${t.contacts} contacts`} />
         <Tile label="Emails sent" value={t.emailsSent} note="follow-ups included" />
-        {report.trackClicks && <Tile label="Clicked a link" value={t.clicked} note={of(t.clicked)} />}
+        {report.trackOpens && counted('Opened (approx.)', t.opened, t.openTracked, 'Not counted for contacts in Europe')}
+        {report.trackClicks && counted('Clicked a link', t.clicked, t.clickTracked, 'No link in these emails')}
+        {report.fileName && counted('Viewed the PDF', t.pdfViewed, t.pdfSent, 'No PDF link was sent')}
         <Tile label="Replied" value={t.replied} note={of(t.replied)} />
         <Tile label="Unsubscribed" value={t.unsubscribed} note={of(t.unsubscribed)} />
         <Tile label="Bounced" value={t.bounced} note={of(t.bounced)} />
@@ -132,21 +152,26 @@ export function CampaignReportView({ report }: { report: EmailCampaignReportDto 
       <p className="text-xs text-slate-400">
         {t.openReplies} replies waiting for an answer · {t.autoReplies} automatic answers · {t.complained} spam complaints · {t.failed} failed.
         {report.trackClicks && ' Some company mail filters open links by themselves, so clicks can be a little too high.'}
+        {report.trackOpens &&
+          ' Opens are approximate: some mail programs load the counting image by themselves and others block it. They are never counted for contacts in the EU, UK, Norway, Iceland, Liechtenstein and Switzerland.'}
+        {report.fileName && ` PDF: ${report.fileName}.`}
       </p>
 
       {days.length > 0 && (
         <>
           <div className="grid md:grid-cols-3 gap-5">
             <DayColumns title="Emails sent per day" days={days} value={(d) => d.sent} />
+            {showOpens && <DayColumns title="Contacts who first opened" days={days} value={(d) => d.opened} />}
             {report.trackClicks && <DayColumns title="Contacts who first clicked" days={days} value={(d) => d.clicked} />}
+            {showPdf && <DayColumns title="Contacts who first viewed the PDF" days={days} value={(d) => d.pdfViewed} />}
             <DayColumns title="Contacts who first replied" days={days} value={(d) => d.replied} />
           </div>
           <details className="text-xs text-slate-300">
             <summary className="cursor-pointer">Daily numbers ({report.timezone})</summary>
             <Table
               caption="Per day"
-              head={['Day', 'Sent', 'First clicks', 'First replies']}
-              rows={report.days.map((d) => [d.date, d.sent, d.clicked, d.replied])}
+              head={['Day', 'Sent', 'First opens', 'First clicks', 'First PDF views', 'First replies']}
+              rows={report.days.map((d) => [d.date, d.sent, d.opened, d.clicked, d.pdfViewed, d.replied])}
             />
           </details>
         </>
@@ -155,19 +180,21 @@ export function CampaignReportView({ report }: { report: EmailCampaignReportDto 
       <div className="grid lg:grid-cols-2 gap-5">
         <Table
           caption="Per email"
-          head={['Email', 'Sent', 'Bounced', 'Clicked', 'Replied']}
+          head={['Email', 'Sent', 'Bounced', 'Opened', 'Clicked', 'PDF', 'Replied']}
           rows={report.steps.map((s) => [
             `${s.stepNumber === 1 ? 'First email' : `Follow-up ${s.stepNumber - 1}`}: ${s.subject}`,
             s.sent,
             s.bounced,
+            s.opened,
             s.clicked,
+            s.pdfViewed,
             s.replied
           ])}
         />
         <Table
           caption="Per country"
-          head={['Country', 'Contacted', 'Clicked', 'Replied', 'Unsubscribed']}
-          rows={report.countries.map((c) => [c.country, c.contacted, c.clicked, c.replied, c.unsubscribed])}
+          head={['Country', 'Contacted', 'Opened', 'Clicked', 'PDF', 'Replied', 'Unsubscribed']}
+          rows={report.countries.map((c) => [c.country, c.contacted, canTrackOpens(c.country) ? c.opened : '–', c.clicked, c.pdfViewed, c.replied, c.unsubscribed])}
         />
         {report.links.length > 0 && (
           <Table caption="Links" head={['Link', 'Clicks', 'Contacts']} rows={report.links.map((l) => [l.url, l.clicks, l.contacts])} />

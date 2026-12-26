@@ -19,6 +19,8 @@ export interface CampaignApprovalSnapshot {
   schedule?: { timezone: string; start: string; end: string; days: readonly number[] };
   /** Whether links are rewritten for click counting. */
   trackClicks?: boolean;
+  trackOpens?: boolean;
+  fileId?: string | null;
 }
 
 export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot): string {
@@ -43,7 +45,10 @@ export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot):
           ]
         }
       : {}),
-    ...(snapshot.trackClicks !== undefined ? { trackClicks: snapshot.trackClicks } : {})
+    ...(snapshot.trackClicks !== undefined ? { trackClicks: snapshot.trackClicks } : {}),
+    // Only when used, so campaigns approved before these existed keep their hash.
+    ...(snapshot.trackOpens ? { trackOpens: true } : {}),
+    ...(snapshot.fileId ? { fileId: snapshot.fileId } : {})
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }

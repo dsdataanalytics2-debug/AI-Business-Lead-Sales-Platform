@@ -111,7 +111,7 @@ approved text with the original links. `GET /api/v1/c/:token` checks the signatu
 URL from `email_campaign_links` (never from the request, so it is not an open redirect), counts the click
 on the link, the email and the contact, and answers 302 with `Cache-Control: no-store`,
 `Referrer-Policy: no-referrer`. `HEAD` (link scanners) redirects without counting. Bad or unknown
-tokens get a 404 page. Limited to 120 requests a minute per IP. Opens are not tracked.
+tokens get a 404 page. Limited to 120 requests a minute per IP. Opens: see *Opens and PDF views*.
 
 Known limit: mail security scanners that follow links with `GET` are counted as clicks. The report
 shows clicks as "clicked a link", not as proof a person read the email.
@@ -137,6 +137,29 @@ domain that appears in our Message-IDs.
 **Web.** Builder section 1 has *Count link clicks*. Section 5 shows "Clicked a link" and "Replied"
 (contacts); the contact list shows clicks per contact and a "Replied" filter. Reading and answering
 replies is step E.
+
+## Opens and PDF views (added 2026-12-26)
+
+Migration `20261226120000_email_campaign_opens_and_files` only adds: `track_opens` and `file_id` on campaigns, open and
+PDF-view counts on recipients and messages, table `email_campaign_files` (the PDF itself, never changed after upload).
+
+**Opens.** With *Count opens* on (new campaigns: on; campaigns made before: off) the SMTP provider adds an HTML version of the
+same text with a 1×1 image at `/api/v1/o/<message id>.<signature>`. Contacts in the EU/EEA, the UK, Switzerland, or without
+a known country never get the image: their email stays plain text (`canTrackOpens`). Opens are approximate: some mail
+programs load images by themselves, others block them.
+
+**PDF.** One PDF per campaign (10 MB, checked by content), placed with `{{pdf_link}}`. Each contact gets an own signed link
+`/api/v1/f/<message id>.<signature>`; a `GET` returns the PDF and counts a view, `HEAD` is not counted. The link is not
+counted as a link click. The easy page adds the line "PDF: <link>" by itself. Staff open the file through
+`GET /api/v1/email-campaigns/files/:id`, which is not counted. Like clicks, a mail scanner that follows links counts as a view.
+
+**Public address.** Everything above and click counting need `PUBLIC_API_URL` to be a public address, set for **both** the API
+and the worker. Without it emails go out uncounted and the screens say "not counted yet" instead of 0; a campaign with a PDF
+link cannot be approved, and the worker pauses it, because the customer could not open the file.
+
+**Report.** Campaign report, contact history and CSV show opens and PDF views; each rate is a share of the contacts that could
+be counted. `GET /api/v1/email-campaigns/results?days=7|30|90` gives opens, clicks, PDF views and replies of all emails sent
+in the period and in the period before (dashboard and Campaigns page).
 
 ## Step E — reply inbox and answers
 

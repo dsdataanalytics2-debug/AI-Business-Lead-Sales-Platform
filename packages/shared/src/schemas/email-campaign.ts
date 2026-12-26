@@ -118,6 +118,8 @@ const campaignFields = {
   sendWindowEnd: clockTime,
   sendDays,
   trackClicks: z.boolean(),
+  trackOpens: z.boolean(),
+  fileId: z.string().uuid('Invalid PDF').nullable().optional(),
   steps: stepsSchema
 };
 
@@ -132,7 +134,9 @@ export const createEmailCampaignSchema = z
     sendWindowStart: campaignFields.sendWindowStart.default('09:00'),
     sendWindowEnd: campaignFields.sendWindowEnd.default('17:00'),
     sendDays: campaignFields.sendDays.default([1, 2, 3, 4, 5]),
-    trackClicks: campaignFields.trackClicks.default(true)
+    trackClicks: campaignFields.trackClicks.default(true),
+    trackOpens: campaignFields.trackOpens.default(true),
+    fileId: campaignFields.fileId.transform((v) => v ?? null)
   })
   .strict()
   .superRefine(windowRefinement);
@@ -151,6 +155,8 @@ export const updateEmailCampaignSchema = z
     sendWindowEnd: campaignFields.sendWindowEnd.optional(),
     sendDays: campaignFields.sendDays.optional(),
     trackClicks: campaignFields.trackClicks.optional(),
+    trackOpens: campaignFields.trackOpens.optional(),
+    fileId: campaignFields.fileId,
     steps: stepsSchema.optional()
   })
   .strict()
@@ -255,6 +261,26 @@ export interface EmailCampaignSendStats {
   today: number;
 }
 
+/** A PDF customers open through {{pdf_link}}. */
+export interface EmailCampaignFileDto {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+}
+export const EMAIL_CAMPAIGN_FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Opens are counted with an invisible image. In the EU/EEA, the UK and Switzerland
+ * that needs consent, so emails to those countries never carry it.
+ */
+const NO_OPEN_TRACKING = new Set(
+  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB UK CH'.split(' ')
+);
+export function canTrackOpens(country: string | null | undefined): boolean {
+  const code = country?.trim().toUpperCase() ?? '';
+  return /^[A-Z]{2}$/.test(code) && !NO_OPEN_TRACKING.has(code);
+}
+
 export interface EmailCampaignDto {
   id: string;
   organizationId: string;
@@ -273,6 +299,8 @@ export interface EmailCampaignDto {
   sendDays: number[];
   pauseReason: string | null;
   trackClicks: boolean;
+  trackOpens: boolean;
+  file: EmailCampaignFileDto | null;
   startedAt: string | Date | null;
   pausedAt: string | Date | null;
   completedAt: string | Date | null;
@@ -301,6 +329,8 @@ export interface EmailCampaignRecipientDto {
   lastSentAt: string | Date | null;
   clickCount: number;
   firstClickedAt: string | Date | null;
+  openCount: number;
+  fileViewCount: number;
   repliedAt: string | Date | null;
 }
 
@@ -329,7 +359,9 @@ export interface EmailCampaignReviewDto {
 /** M10 step F: campaign report. "Contacts" are counted once, however often they clicked or replied. */
 export interface EmailCampaignReportRow {
   contacted: number;
+  opened: number;
   clicked: number;
+  pdfViewed: number;
   replied: number;
   unsubscribed: number;
   bounced: number;
@@ -341,10 +373,18 @@ export interface EmailCampaignReportDto {
   status: EmailCampaignStatus;
   timezone: string;
   trackClicks: boolean;
+  trackOpens: boolean;
+  fileName: string | null;
+  /** The app has a public address, so opens, clicks and PDF views can reach it. */
+  trackingReady: boolean;
   startedAt: string | Date | null;
   completedAt: string | Date | null;
   totals: EmailCampaignReportRow & {
     contacts: number;
+    /** Contacted contacts whose emails could be counted; the rates are shares of these. */
+    openTracked: number;
+    clickTracked: number;
+    pdfSent: number;
     /** Emails that left the mailbox, follow-ups included. */
     emailsSent: number;
     complained: number;
@@ -353,9 +393,9 @@ export interface EmailCampaignReportDto {
     /** Replies still waiting for an answer. */
     openReplies: number;
   };
-  steps: { stepNumber: number; subject: string; sent: number; bounced: number; clicked: number; replied: number }[];
+  steps: { stepNumber: number; subject: string; sent: number; bounced: number; opened: number; clicked: number; pdfViewed: number; replied: number }[];
   /** Per day in the campaign time zone (YYYY-MM-DD). */
-  days: { date: string; sent: number; clicked: number; replied: number }[];
+  days: { date: string; sent: number; opened: number; clicked: number; pdfViewed: number; replied: number }[];
   links: { url: string; clicks: number; contacts: number }[];
   topics: { topic: string; replies: number }[];
   countries: ({ country: string } & EmailCampaignReportRow)[];
@@ -365,7 +405,9 @@ export type EmailCampaignTimelineType =
   | 'ADDED'
   | 'SENT'
   | 'DELIVERED'
+  | 'OPENED'
   | 'CLICKED'
+  | 'PDF_VIEWED'
   | 'BOUNCED'
   | 'COMPLAINED'
   | 'FAILED'
@@ -383,3 +425,33 @@ export interface EmailCampaignTimelineDto {
   status: string;
   events: { type: EmailCampaignTimelineType; at: string | Date; title: string; detail: string | null }[];
 }
+
+/** Emails sent in one period, over all campaigns. */
+export interface EmailResultsPeriod {
+  from: string | Date;
+  to: string | Date;
+  sent: number;
+  openTracked: number;
+  opened: number;
+  clickTracked: number;
+  clicked: number;
+  pdfSent: number;
+  pdfViewed: number;
+  replied: number;
+}
+export interface EmailResultsDto {
+  days: number;
+  trackingReady: boolean;
+  current: EmailResultsPeriod;
+  /** The same number of days just before. */
+  previous: EmailResultsPeriod;
+}
+export const EMAIL_RESULT_DAYS = [7, 30, 90] as const;
+export const emailResultsQuerySchema = z
+  .object({ days: z.coerce.number().refine((d) => (EMAIL_RESULT_DAYS as readonly number[]).includes(d), 'Choose 7, 30 or 90 days').default(30) })
+  .strict();
+
+/** The worker writes this key every few seconds; when it is gone, nobody is sending. */
+export const SENDER_HEARTBEAT = { KEY: 'campaign-sender:heartbeat', INTERVAL_MS: 15_000, TTL_SECONDS: 45 } as const;
+export type SenderHeartbeatValue = 'ON' | 'OFF';
+export type CampaignSenderStatus = 'RUNNING' | 'SENDER_DOWN' | 'REDIS_DOWN' | 'SWITCHED_OFF';

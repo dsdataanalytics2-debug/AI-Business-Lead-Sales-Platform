@@ -44,6 +44,7 @@ import {
   type EmailCampaignStepForm,
   type RecipientFilter
 } from '@/lib/email-campaign-api';
+import { PdfPicker } from './pdf-picker';
 import { CampaignSendingPanel } from './campaign-sending-panel';
 import { CampaignReportPanel, CampaignTimeline } from './campaign-report-panel';
 
@@ -54,6 +55,7 @@ export const TEMPLATE_VARIABLE_HELP: { name: string; meaning: string }[] = [
   { name: 'category', meaning: 'Business category' },
   { name: 'demo_link', meaning: 'Link of the chosen demo' },
   { name: 'demo_title', meaning: 'Title of the chosen demo' },
+  { name: 'pdf_link', meaning: 'Link of the chosen PDF' },
   { name: 'sender_name', meaning: 'Your company name' }
 ];
 
@@ -74,6 +76,8 @@ export function formFromCampaign(c: EmailCampaignDto): EmailCampaignForm {
     sendWindowEnd: c.sendWindowEnd,
     sendDays: c.sendDays,
     trackClicks: c.trackClicks,
+    trackOpens: c.trackOpens,
+    fileId: c.file?.id ?? null,
     steps: c.steps.map((s) => ({ delayDays: s.delayDays, subjectTemplate: s.subjectTemplate, bodyTemplate: s.bodyTemplate }))
   };
 }
@@ -90,6 +94,8 @@ export const EMPTY_CAMPAIGN_FORM: EmailCampaignForm = {
   sendWindowEnd: '17:00',
   sendDays: [1, 2, 3, 4, 5],
   trackClicks: true,
+  trackOpens: true,
+  fileId: null,
   steps: DEFAULT_CAMPAIGN_STEPS
 };
 
@@ -297,6 +303,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
 
   const [campaign, setCampaign] = useState<EmailCampaignDto | null>(null);
   const [form, setForm] = useState<EmailCampaignForm>(EMPTY_CAMPAIGN_FORM);
+  const [file, setFile] = useState<EmailCampaignDto['file']>(null);
   const [countryText, setCountryText] = useState('');
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [demos, setDemos] = useState<DemoLibraryItemDto[]>([]);
@@ -317,6 +324,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   const applyCampaign = (c: EmailCampaignDto) => {
     setCampaign(c);
     setForm(formFromCampaign(c));
+    setFile(c.file);
     setCountryText(c.allowedCountries.join(', '));
     setReview(null);
     setConfirmChecked(false);
@@ -641,7 +649,21 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
             <span>
               Count link clicks
               <span className="block text-slate-500">
-                Links in the emails go through our server first so the report can show who clicked. Opens are never tracked.
+                Links in the emails go through our server first so the report can show who clicked.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-xs text-slate-300 md:col-span-2">
+            <input
+              type="checkbox"
+              checked={form.trackOpens}
+              disabled={!editable}
+              onChange={(e) => setForm({ ...form, trackOpens: e.target.checked })}
+            />
+            <span>
+              Count opens (approximate)
+              <span className="block text-slate-500">
+                An invisible image shows when an email is opened. Never used for contacts in the EU/EEA, the UK and Switzerland, where it needs consent.
               </span>
             </span>
           </label>
@@ -677,6 +699,18 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
           footer and an unsubscribe link are added to every email automatically. Follow-ups stop for anyone who replies,
           unsubscribes or bounces.
         </p>
+        <div className="text-xs text-slate-300 space-y-1">
+          <p>PDF for customers (optional). Write {'{{pdf_link}}'} in the email where the link should be; the report shows who opened it.</p>
+          <PdfPicker
+            lang="en"
+            disabled={!editable}
+            file={file}
+            onFile={(f) => {
+              setFile(f);
+              setForm((old) => ({ ...old, fileId: f?.id ?? null }));
+            }}
+          />
+        </div>
         {form.steps.map((step, index) => (
           <StepEditor
             key={index}
@@ -758,6 +792,8 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                         {r.status === 'ACTIVE' && r.nextSendAt ? ` · next ${new Date(r.nextSendAt).toLocaleDateString()}` : ''}
                       </span>
                     )}
+                    {r.openCount > 0 && <span className="text-slate-300">opened</span>}
+                    {r.fileViewCount > 0 && <span className="text-sky-300">viewed PDF</span>}
                     {r.clickCount > 0 && (
                       <span className="text-sky-300">
                         {r.clickCount} {r.clickCount === 1 ? 'click' : 'clicks'}
