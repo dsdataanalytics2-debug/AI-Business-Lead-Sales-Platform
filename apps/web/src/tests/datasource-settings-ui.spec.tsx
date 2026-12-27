@@ -105,6 +105,13 @@ describe('Data Sources Settings Page UI', () => {
     expect(html).toContain('Google Places API (New)');
   });
 
+  it('2b. Does not show Facebook or TikTok, nor their empty sections', () => {
+    const html = renderToStaticMarkup(<DataSourcesSettingsPage />);
+    expect(html).not.toMatch(/facebook|tiktok/i);
+    expect(html).not.toContain('Inbound Lead Sources');
+    expect(html).not.toContain('Enrichment / Authorized Account Sources');
+  });
+
   it('3. Renders Configure Key and Test Connection actions', () => {
     const html = renderToStaticMarkup(<DataSourcesSettingsPage />);
     expect(html).toContain('Test Connection');

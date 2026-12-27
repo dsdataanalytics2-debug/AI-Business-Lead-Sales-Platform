@@ -46,6 +46,9 @@ const PROVIDER_ICONS: Record<string, React.ElementType> = {
   'public-rfq': FileText
 };
 
+/** Not used by this business, so the page does not show them. The API still supports them. */
+const HIDDEN_PROVIDERS = new Set(['facebook-business', 'facebook-lead-ads', 'tiktok-business', 'tiktok-lead-gen']);
+
 const DEFAULT_DATA_SOURCES: DataSourceCardDTO[] = [
   {
     id: 'mock',
@@ -417,6 +420,11 @@ export default function DataSourcesSettingsPage() {
       setIsSyncingLeads(null);
     }
   };
+
+  const visibleSources = dataSources.filter((ds) => !HIDDEN_PROVIDERS.has(ds.provider));
+  const discoverySources = visibleSources.filter((ds) => ds.group === 'DISCOVERY' || (ds.capabilities && ds.capabilities.includes('DISCOVERY')));
+  const inboundSources = visibleSources.filter((ds) => ds.group === 'INBOUND_LEADS' || (ds.capabilities?.includes('INBOUND_LEADS') && !ds.capabilities?.includes('DISCOVERY')));
+  const accountSources = visibleSources.filter((ds) => ds.group === 'ENRICHMENT_ACCOUNT' || (!ds.capabilities?.includes('DISCOVERY') && !ds.capabilities?.includes('INBOUND_LEADS')));
 
   const renderCard = (ds: DataSourceCardDTO) => {
     const Icon = PROVIDER_ICONS[ds.provider] || Database;
@@ -797,64 +805,62 @@ export default function DataSourcesSettingsPage() {
                   </p>
                 </div>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-semibold">
-                  {dataSources.filter((ds) => ds.group === 'DISCOVERY' || (ds.capabilities && ds.capabilities.includes('DISCOVERY'))).length} Sources
+                  {discoverySources.length} Sources
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {dataSources
-                  .filter((ds) => ds.group === 'DISCOVERY' || (ds.capabilities && ds.capabilities.includes('DISCOVERY')))
-                  .map((ds) => renderCard(ds))}
+                {discoverySources.map((ds) => renderCard(ds))}
               </div>
             </div>
 
             {/* GROUP 2: Inbound Lead Sources */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div>
-                  <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-cyan-400" />
-                    Inbound Lead Sources
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Authorized advertising lead forms and inbound buyer inquiries (INBOUND_LEADS). Ingested into missions via webhook/sync — NOT called as arbitrary keyword search engines.
-                  </p>
+            {inboundSources.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <div>
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-cyan-400" />
+                      Inbound Lead Sources
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Authorized advertising lead forms and inbound buyer inquiries (INBOUND_LEADS). Ingested into missions via webhook/sync — NOT called as arbitrary keyword search engines.
+                    </p>
+                  </div>
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-semibold">
+                    {inboundSources.length} Sources
+                  </span>
                 </div>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-semibold">
-                  {dataSources.filter((ds) => ds.group === 'INBOUND_LEADS' || (ds.capabilities?.includes('INBOUND_LEADS') && !ds.capabilities?.includes('DISCOVERY'))).length} Sources
-                </span>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {dataSources
-                  .filter((ds) => ds.group === 'INBOUND_LEADS' || (ds.capabilities?.includes('INBOUND_LEADS') && !ds.capabilities?.includes('DISCOVERY')))
-                  .map((ds) => renderCard(ds))}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {inboundSources.map((ds) => renderCard(ds))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* GROUP 3: Enrichment / Authorized Account Sources */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div>
-                  <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <Share2 className="w-4 h-4 text-indigo-400" />
-                    Enrichment / Authorized Account Sources
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Connected commercial accounts, owned business page assets, and website domain verification (OWNED_ASSET, ENRICHMENT).
-                  </p>
+            {accountSources.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <div>
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                      <Share2 className="w-4 h-4 text-indigo-400" />
+                      Enrichment / Authorized Account Sources
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Connected commercial accounts, owned business page assets, and website domain verification (OWNED_ASSET, ENRICHMENT).
+                    </p>
+                  </div>
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-semibold">
+                    {accountSources.length} Sources
+                  </span>
                 </div>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-semibold">
-                  {dataSources.filter((ds) => ds.group === 'ENRICHMENT_ACCOUNT' || (!ds.capabilities?.includes('DISCOVERY') && !ds.capabilities?.includes('INBOUND_LEADS'))).length} Sources
-                </span>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {dataSources
-                  .filter((ds) => ds.group === 'ENRICHMENT_ACCOUNT' || (!ds.capabilities?.includes('DISCOVERY') && !ds.capabilities?.includes('INBOUND_LEADS')))
-                  .map((ds) => renderCard(ds))}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {accountSources.map((ds) => renderCard(ds))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
