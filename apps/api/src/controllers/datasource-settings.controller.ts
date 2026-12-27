@@ -3,12 +3,15 @@ import { datasourceSettingsService } from '../services/datasource-settings.servi
 import {
   configureGooglePlacesSchema,
   testGooglePlacesSchema,
-  configureProviderCredentialSchema
+  configureProviderCredentialSchema,
+  hasPermission,
+  Permissions,
+  type Role
 } from '@leadmate/shared';
-import { BadRequestError } from '../lib/errors.js';
+import { BadRequestError, ForbiddenError } from '../lib/errors.js';
 import { oauthProviderService } from '../services/oauth-provider.service.js';
 import { env } from '../config/env.js';
-import { SESSION_COOKIE_NAME } from '../services/session.service.js';
+import { SESSION_COOKIE_NAME, sessionService } from '../services/session.service.js';
 
 export class DatasourceSettingsController {
   async listDataSources(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -187,7 +190,7 @@ export class DatasourceSettingsController {
         ? req.query.redirectUri
         : undefined;
 
-      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session;
+      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
 
       const result = await oauthProviderService.getAuthorizationUrl({
         organizationId,
@@ -209,7 +212,7 @@ export class DatasourceSettingsController {
     const state = typeof req.query.state === 'string' ? req.query.state : undefined;
     const error = typeof req.query.error === 'string' ? req.query.error : undefined;
     const errorDescription = typeof req.query.error_description === 'string' ? req.query.error_description : undefined;
-    const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session;
+    const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
 
     const appBaseUrl = env.APP_BASE_URL.replace(/\/$/, '');
 
@@ -221,11 +224,18 @@ export class DatasourceSettingsController {
     }
 
     try {
+      // The provider redirects the browser here, so the login is checked now and not by middleware
+      const validated = sessionToken ? await sessionService.validateSession(sessionToken) : null;
+      if (!validated || !hasPermission(validated.user.role as Role, Permissions.USERS_MANAGE)) {
+        throw new ForbiddenError('Sign in as an administrator in this browser and connect again');
+      }
+
       const result = await oauthProviderService.handleOAuthCallback({
         provider,
         code,
         state,
-        sessionToken
+        sessionToken,
+        expectedOrgId: validated.user.organizationId
       });
 
       return res.redirect(
@@ -243,7 +253,7 @@ export class DatasourceSettingsController {
     try {
       const { provider } = req.params;
       const { code, state, redirectUri } = req.body;
-      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] || req.cookies?.leadmate_oauth_session || req.body?.sessionToken;
+      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] ;
 
       if (!code || typeof code !== 'string') {
         throw new BadRequestError('Authorization code is required');

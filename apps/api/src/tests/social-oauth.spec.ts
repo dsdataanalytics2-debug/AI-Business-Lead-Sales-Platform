@@ -25,7 +25,7 @@ import { env } from '../config/env.js';
 import { prisma, Role, DataSourceStatus } from '@leadmate/db';
 import { sessionService, SESSION_COOKIE_NAME } from '../services/session.service.js';
 import { oauthStateService } from '../services/oauth-state.service.js';
-import { decryptCredential } from '../lib/crypto.js';
+import { decryptCredential, encryptCredential } from '../lib/crypto.js';
 
 describe('Phase F: Meta & TikTok OAuth Integration', () => {
   const app = createApp();
@@ -426,7 +426,8 @@ describe('Phase F: Meta & TikTok OAuth Integration', () => {
             availableAssets: [
               { id: 'page_meta_prime', name: 'Alpha Prime Wholesale Ltd', type: 'PAGE' },
               { id: 'page_meta_secondary', name: 'Alpha Secondary Distribution', type: 'PAGE' }
-            ]
+            ],
+            encryptedPageTokens: { page_meta_secondary: encryptCredential('secondary-page-token-8888') }
           }
         },
         create: {
@@ -440,7 +441,8 @@ describe('Phase F: Meta & TikTok OAuth Integration', () => {
             availableAssets: [
               { id: 'page_meta_prime', name: 'Alpha Prime Wholesale Ltd', type: 'PAGE' },
               { id: 'page_meta_secondary', name: 'Alpha Secondary Distribution', type: 'PAGE' }
-            ]
+            ],
+            encryptedPageTokens: { page_meta_secondary: encryptCredential('secondary-page-token-8888') }
           }
         }
       });
@@ -462,6 +464,30 @@ describe('Phase F: Meta & TikTok OAuth Integration', () => {
       const policy = updated?.persistencePolicy as any;
       expect(policy.pageId).toBe('page_meta_secondary');
       expect(policy.pageName).toBe('Alpha Secondary Distribution');
+      // The selected page's own token is now the one in use
+      expect(decryptCredential(updated!.encryptedCredential!)).toBe('secondary-page-token-8888');
+      expect(updated?.credentialLastFour).toBe('8888');
+    });
+
+    it('asks to reconnect when the token of the other page is not stored', async () => {
+      await prisma.dataSourceConfig.update({
+        where: { organizationId_name: { organizationId: orgAId, name: 'facebook-lead-ads' } },
+        data: {
+          persistencePolicy: {
+            pageId: 'page_meta_prime',
+            availableAssets: [
+              { id: 'page_meta_prime', type: 'PAGE' },
+              { id: 'page_meta_secondary', type: 'PAGE' }
+            ]
+          }
+        }
+      });
+      const res = await request(app)
+        .post('/api/v1/settings/data-sources/facebook-lead-ads/select-asset')
+        .set('Cookie', adminSessionCookieA)
+        .send({ assetId: 'page_meta_secondary' });
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toContain('Reconnect Facebook');
     });
 
     it('rejects binding an arbitrary unauthorized asset ID not in availableAssets', async () => {
@@ -508,6 +534,108 @@ describe('Phase F: Meta & TikTok OAuth Integration', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error.message).toContain('redirect URI');
+    });
+  });
+
+  describe('5b. Missing login, simulated codes and missing app credentials', () => {
+    const callback = '/api/v1/settings/data-sources/facebook-lead-ads/oauth/callback';
+    const newState = () =>
+      oauthStateService.createState({
+        organizationId: orgAId,
+        userId: adminUserAId,
+        provider: 'facebook-lead-ads',
+        redirectUri: `${env.API_BASE_URL}${callback}`,
+        sessionToken: rawAdminTokenA
+      });
+
+    beforeEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('does not exchange the code when the browser has no login, another login or no admin rights', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 400 }));
+      const otherSession = await sessionService.createSession(adminUserAId);
+      const cookies = [undefined, viewerSessionCookieA, `${SESSION_COOKIE_NAME}=${otherSession.rawToken}`];
+      for (const cookie of cookies) {
+        const req = request(app).get(callback).query({ code: 'real-code', state: await newState() });
+        const res = await (cookie ? req.set('Cookie', cookie) : req);
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toContain('status=error');
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('connects through the browser redirect with the login that started it', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+        const body = String(url).includes('/me/permissions')
+          ? { data: [{ permission: 'leads_retrieval', status: 'granted' }] }
+          : String(url).includes('/me/accounts')
+            ? {
+                data: [
+                  { id: 'page_1', name: 'Page One', access_token: 'token-page-one-1111' },
+                  { id: 'page_2', name: 'Page Two', access_token: 'token-page-two-2222' },
+                  { id: 'page_3', name: 'No Token' }
+                ]
+              }
+            : { access_token: 'user-token' };
+        return new Response(JSON.stringify(body), { status: 200 });
+      });
+      const res = await request(app)
+        .get(callback)
+        .query({ code: 'real-code', state: await newState() })
+        .set('Cookie', adminSessionCookieA);
+      expect(res.headers.location).toContain('status=connected');
+
+      const list = await request(app).get('/api/v1/settings/data-sources').set('Cookie', adminSessionCookieA);
+      expect(list.status).toBe(200);
+      expect(JSON.stringify(list.body)).toContain('page_2');
+      expect(JSON.stringify(list.body)).not.toContain('page_3');
+      expect(JSON.stringify(list.body)).not.toContain('encryptedPageTokens');
+
+      const switched = await request(app)
+        .post('/api/v1/settings/data-sources/facebook-lead-ads/select-asset')
+        .set('Cookie', adminSessionCookieA)
+        .send({ assetId: 'page_2' });
+      expect(switched.status).toBe(200);
+      const saved = await prisma.dataSourceConfig.findFirst({
+        where: { organizationId: orgAId, provider: 'facebook-lead-ads' }
+      });
+      expect(decryptCredential(saved!.encryptedCredential!)).toBe('token-page-two-2222');
+      expect(JSON.stringify(saved!.persistencePolicy)).not.toContain('token-page-');
+    });
+
+    it.each(['facebook-lead-ads', 'tiktok-lead-gen'])('treats a mock_ code like any other code (%s)', async (provider) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 400 }));
+      const state = await oauthStateService.createState({
+        organizationId: orgAId,
+        userId: adminUserAId,
+        provider,
+        redirectUri: `${env.API_BASE_URL}/api/v1/settings/data-sources/${provider}/oauth/callback`,
+        sessionToken: rawAdminTokenA
+      });
+      const res = await request(app)
+        .post(`/api/v1/settings/data-sources/${provider}/oauth/callback`)
+        .set('Cookie', adminSessionCookieA)
+        .send({ code: 'mock_anything', state });
+      expect(res.status).toBe(400);
+      expect(fetchSpy).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['facebook-lead-ads', 'META_APP_ID'],
+      ['tiktok-lead-gen', 'TIKTOK_APP_SECRET']
+    ] as const)('says what is missing when the app is not set up (%s)', async (provider, name) => {
+      const before = env[name];
+      env[name] = '';
+      try {
+        const res = await request(app)
+          .get(`/api/v1/settings/data-sources/${provider}/oauth/authorize`)
+          .set('Cookie', adminSessionCookieA);
+        expect(res.status).toBe(400);
+        expect(res.body.error.message).toContain(name);
+      } finally {
+        env[name] = before;
+      }
     });
   });
 

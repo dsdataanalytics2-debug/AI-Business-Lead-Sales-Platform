@@ -7,6 +7,12 @@
 - Verified: typecheck; all 186 test files / 2796 tests; web build; the flow in Chrome with a stand-in for Gemini and mail caught locally.
 - Follow-up (2026-12-26): demos from the Demo Library can be chosen in the same list; the demo link is filled in and the demo is set on the campaign. A link typed by hand is never overwritten. Real Gemini drafts checked in English, German and Bangla; found and fixed: an invented web address in a subject (now replaced by `[link]`), and a Bangla meaning that was not in Bangla. The Memurai service had stopped again (2 Redis suites failed until it was restarted): campaigns do not send while Redis is down.
 
+## Follow-up (2026-12-27 — connect Facebook and TikTok with OAuth)
+- Settings > Data Sources can connect Facebook and TikTok accounts; branch `feature/social-oauth-connect`.
+- Fixed before merge: missing-login bypass in the callback, simulated connections, wrong token after switching page, unclear behaviour without app ids.
+- Not tested with real accounts. Needs `META_APP_ID`, `META_APP_SECRET`, `TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` and the redirect address registered in each developer app.
+- Open: Disconnect removes the stored tokens but does not call the provider to revoke access, although the dialog says so.
+
 ## Follow-up (2026-12-26 — opens, link clicks and PDF views)
 
 - Dashboard, Campaigns page and campaign report show opening rate (approximate), link click rate, PDF viewed rate and replies; the overall cards compare 7/30/90 days with the period before. A PDF can be added on `/send` and in the builder.

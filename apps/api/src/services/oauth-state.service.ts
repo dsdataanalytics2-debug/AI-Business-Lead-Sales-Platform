@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { getRedisClient } from '../lib/redis.js';
+import { ForbiddenError } from '../lib/errors.js';
 import { logger } from '../middleware/logger.js';
 
 export interface OAuthStatePayload {
@@ -50,14 +51,15 @@ export class OAuthStateService {
     redirectUri: string;
     sessionToken?: string;
   }): Promise<string> {
+    if (!params.sessionToken) {
+      throw new ForbiddenError('Sign in before connecting an account');
+    }
+
     const state = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
     const expiresAt = now + OAUTH_STATE_TTL_SECONDS * 1000;
 
-    let sessionHash: string | undefined;
-    if (params.sessionToken) {
-      sessionHash = crypto.createHash('sha256').update(params.sessionToken).digest('hex');
-    }
+    const sessionHash = crypto.createHash('sha256').update(params.sessionToken).digest('hex');
 
     const payload: OAuthStatePayload = {
       state,
@@ -143,10 +145,7 @@ export class OAuthStateService {
    * Validates browser session hash against stored state session hash.
    */
   verifySessionBinding(storedState: OAuthStatePayload, rawSessionToken?: string): boolean {
-    if (!storedState.sessionHash) {
-      return true; // No session hash was bound
-    }
-    if (!rawSessionToken) {
+    if (!storedState.sessionHash || !rawSessionToken) {
       return false;
     }
     const computedHash = crypto.createHash('sha256').update(rawSessionToken).digest('hex');

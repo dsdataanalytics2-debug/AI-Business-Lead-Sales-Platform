@@ -53,6 +53,11 @@ const envSchema = z.object({
   /** Meta Lead Ads webhook app secret / verify token. Fall back to the WhatsApp values when unset. */
   META_LEAD_ADS_APP_SECRET: z.string().optional(),
   META_LEAD_ADS_VERIFY_TOKEN: z.string().optional(),
+  /** Meta and TikTok developer apps used to connect accounts with OAuth. Unset = connecting answers with a clear error. */
+  META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  TIKTOK_APP_ID: z.string().optional(),
+  TIKTOK_APP_SECRET: z.string().optional(),
   META_WHATSAPP_API_VERSION: z.string().default('v22.0'),
   META_WHATSAPP_BASE_URL: z.string().default('https://graph.facebook.com'),
   META_WHATSAPP_TIMEOUT_MS: z.coerce.number().default(10000),

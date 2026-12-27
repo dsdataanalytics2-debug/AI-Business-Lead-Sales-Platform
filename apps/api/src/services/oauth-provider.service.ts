@@ -6,6 +6,7 @@
  * 2. TikTok Business (TikTok Marketing API Lead Generation)
  *
  * MANDATORY SECURITY & GOVERNANCE INVARIANTS:
+ * - Meta and TikTok app credentials are required; there is no placeholder or simulated connection.
  * - State token is cryptographically random (32 bytes hex) with atomic single-use consumption.
  * - Bound to tenant (organizationId, userId, provider, redirectUri, sessionHash).
  * - Multi-instance / restart resilience via Redis with safe local fallback.
@@ -61,6 +62,25 @@ export interface TikTokAdvertiserAccount {
   advertiser_name?: string;
 }
 
+/** App credentials from the server environment. Fails with a clear message instead of using a wrong app. */
+function requireMetaApp(): { appId: string; appSecret: string } {
+  const appId = env.META_APP_ID?.trim();
+  const appSecret = env.META_APP_SECRET?.trim();
+  if (!appId || !appSecret) {
+    throw new BadRequestError('Facebook connection is not set up: META_APP_ID and META_APP_SECRET are missing on the server');
+  }
+  return { appId, appSecret };
+}
+
+function requireTikTokApp(): { appId: string; appSecret: string } {
+  const appId = env.TIKTOK_APP_ID?.trim();
+  const appSecret = env.TIKTOK_APP_SECRET?.trim();
+  if (!appId || !appSecret) {
+    throw new BadRequestError('TikTok connection is not set up: TIKTOK_APP_ID and TIKTOK_APP_SECRET are missing on the server');
+  }
+  return { appId, appSecret };
+}
+
 export class OAuthProviderService {
   /**
    * Generates authorization URL and cryptographically random state for a provider.
@@ -90,6 +110,9 @@ export class OAuthProviderService {
     // Validate redirect URI to prevent open redirects
     this.validateRedirectUri(redirectUri);
 
+    const isMeta = normalizedProvider.startsWith('facebook');
+    const { appId } = isMeta ? requireMetaApp() : requireTikTokApp();
+
     const state = await oauthStateService.createState({
       organizationId: params.organizationId,
       userId: params.userId,
@@ -98,8 +121,7 @@ export class OAuthProviderService {
       sessionToken: params.sessionToken
     });
 
-    if (normalizedProvider === 'facebook-lead-ads' || normalizedProvider === 'facebook-business') {
-      const appId = process.env.META_APP_ID || env.META_WHATSAPP_PHONE_NUMBER_ID || 'leadatlas_meta_app_id';
+    if (isMeta) {
       const scopes = ['pages_show_list', 'pages_read_engagement', 'pages_manage_ads', 'leads_retrieval'];
       const authorizationUrl = `https://www.facebook.com/v20.0/dialog/oauth?client_id=${encodeURIComponent(
         appId
@@ -117,7 +139,6 @@ export class OAuthProviderService {
     }
 
     // TikTok Marketing API Lead Generation OAuth
-    const appId = process.env.TIKTOK_APP_ID || 'leadatlas_tiktok_app_id';
     const scopes = ['lead.management', 'advertiser.info'];
     const authorizationUrl = `https://business-api.tiktok.com/portal/auth?app_id=${encodeURIComponent(
       appId
@@ -170,8 +191,8 @@ export class OAuthProviderService {
       throw new BadRequestError(`OAuth provider mismatch: state was issued for "${storedState.provider}"`);
     }
 
-    // 4. Browser session binding check
-    if (params.sessionToken && !oauthStateService.verifySessionBinding(storedState, params.sessionToken)) {
+    // 4. Browser session binding check (a missing session is a mismatch)
+    if (!oauthStateService.verifySessionBinding(storedState, params.sessionToken)) {
       throw new ForbiddenError('Browser session mismatch: authorization completed from a different browser session');
     }
 
@@ -193,76 +214,56 @@ export class OAuthProviderService {
     code: string,
     redirectUri: string
   ): Promise<OAuthCallbackResult> {
-    const isTestEnv = process.env.NODE_ENV === 'test';
-    const appSecret = process.env.META_APP_SECRET || env.META_WHATSAPP_APP_SECRET || 'meta_app_secret_placeholder';
-    const appId = process.env.META_APP_ID || env.META_WHATSAPP_PHONE_NUMBER_ID || 'leadatlas_meta_app_id';
+    const { appId, appSecret } = requireMetaApp();
 
     let pages: MetaPageAccount[] = [];
 
-    // Test mode / Mock exchange simulator
-    if (code.startsWith('mock_')) {
-      pages = [
-        {
-          id: 'meta_page_demo_101',
-          name: 'Primary Business Page',
-          access_token: 'EAAZ_mock_page_access_token_101_secure',
-          tasks: ['MANAGE', 'CREATE_CONTENT', 'MODERATE']
-        },
-        {
-          id: 'meta_page_demo_202',
-          name: 'Secondary Retail Branch',
-          access_token: 'EAAZ_mock_page_access_token_202_secure',
-          tasks: ['MANAGE']
-        }
-      ];
-    } else {
-      // Live Meta Graph API exchange
-      // 1. Exchange code for short-lived user token
-      const tokenUrl = `https://graph.facebook.com/v20.0/oauth/access_token?client_id=${encodeURIComponent(
-        appId
-      )}&redirect_uri=${encodeURIComponent(redirectUri)}&client_secret=${encodeURIComponent(
-        appSecret
-      )}&code=${encodeURIComponent(code)}`;
+    // Live Meta Graph API exchange
+    // 1. Exchange code for short-lived user token
+    const tokenUrl = `https://graph.facebook.com/v20.0/oauth/access_token?client_id=${encodeURIComponent(
+      appId
+    )}&redirect_uri=${encodeURIComponent(redirectUri)}&client_secret=${encodeURIComponent(
+      appSecret
+    )}&code=${encodeURIComponent(code)}`;
 
-      const tokenRes = await fetch(tokenUrl);
-      if (!tokenRes.ok) {
-        const errText = await tokenRes.text();
-        throw new BadRequestError(`Meta token exchange failed: HTTP ${tokenRes.status}`);
-      }
-      const tokenData = (await tokenRes.json()) as any;
-      const shortLivedToken = tokenData.access_token;
-
-      // 2. Exchange for 60-day long-lived user token
-      const exchangeUrl = `https://graph.facebook.com/v20.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${encodeURIComponent(
-        appId
-      )}&client_secret=${encodeURIComponent(appSecret)}&fb_exchange_token=${encodeURIComponent(shortLivedToken)}`;
-
-      const exchangeRes = await fetch(exchangeUrl);
-      const exchangeData = exchangeRes.ok ? ((await exchangeRes.json()) as any) : tokenData;
-      const longLivedToken = exchangeData.access_token || shortLivedToken;
-
-      // 3. Query permissions granted
-      const permUrl = `https://graph.facebook.com/v20.0/me/permissions?access_token=${encodeURIComponent(longLivedToken)}`;
-      const permRes = await fetch(permUrl);
-      if (permRes.ok) {
-        const permData = (await permRes.json()) as any;
-        const grantedPerms = Array.isArray(permData?.data)
-          ? permData.data.filter((p: any) => p.status === 'granted').map((p: any) => p.permission)
-          : [];
-        if (!grantedPerms.includes('leads_retrieval') && !grantedPerms.includes('pages_show_list')) {
-          throw new BadRequestError('Required permission "leads_retrieval" or "pages_show_list" was not granted');
-        }
-      }
-
-      // 4. Discover managed Pages
-      const accountsUrl = `https://graph.facebook.com/v20.0/me/accounts?access_token=${encodeURIComponent(longLivedToken)}`;
-      const accountsRes = await fetch(accountsUrl);
-      if (!accountsRes.ok) {
-        throw new BadRequestError('Failed to fetch Facebook Pages managed by this account');
-      }
-      const accountsData = (await accountsRes.json()) as any;
-      pages = Array.isArray(accountsData?.data) ? accountsData.data : [];
+    const tokenRes = await fetch(tokenUrl);
+    if (!tokenRes.ok) {
+      throw new BadRequestError(`Meta token exchange failed: HTTP ${tokenRes.status}`);
     }
+    const tokenData = (await tokenRes.json()) as any;
+    const shortLivedToken = tokenData.access_token;
+
+    // 2. Exchange for 60-day long-lived user token
+    const exchangeUrl = `https://graph.facebook.com/v20.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${encodeURIComponent(
+      appId
+    )}&client_secret=${encodeURIComponent(appSecret)}&fb_exchange_token=${encodeURIComponent(shortLivedToken)}`;
+
+    const exchangeRes = await fetch(exchangeUrl);
+    const exchangeData = exchangeRes.ok ? ((await exchangeRes.json()) as any) : tokenData;
+    const longLivedToken = exchangeData.access_token || shortLivedToken;
+
+    // 3. Query permissions granted
+    const permUrl = `https://graph.facebook.com/v20.0/me/permissions?access_token=${encodeURIComponent(longLivedToken)}`;
+    const permRes = await fetch(permUrl);
+    if (permRes.ok) {
+      const permData = (await permRes.json()) as any;
+      const grantedPerms = Array.isArray(permData?.data)
+        ? permData.data.filter((p: any) => p.status === 'granted').map((p: any) => p.permission)
+        : [];
+      if (!grantedPerms.includes('leads_retrieval') && !grantedPerms.includes('pages_show_list')) {
+        throw new BadRequestError('Required permission "leads_retrieval" or "pages_show_list" was not granted');
+      }
+    }
+
+    // 4. Discover managed Pages
+    const accountsUrl = `https://graph.facebook.com/v20.0/me/accounts?access_token=${encodeURIComponent(longLivedToken)}`;
+    const accountsRes = await fetch(accountsUrl);
+    if (!accountsRes.ok) {
+      throw new BadRequestError('Failed to fetch Facebook Pages managed by this account');
+    }
+    const accountsData = (await accountsRes.json()) as any;
+    // A page without its own token cannot be used, so it is not offered
+    pages = Array.isArray(accountsData?.data) ? accountsData.data.filter((p: any) => p?.id && p?.access_token) : [];
 
     if (pages.length === 0) {
       throw new BadRequestError('No Facebook Pages found under this business account');
@@ -293,6 +294,8 @@ export class OAuthProviderService {
         pageId: selectedPage.id,
         pageName: selectedPage.name,
         availableAssets,
+        // Every page has its own token. Encrypted, server-side only; used when another page is selected.
+        encryptedPageTokens: Object.fromEntries(pages.map((p) => [p.id, encryptCredential(p.access_token)])),
         authType: 'OAUTH_V2',
         tokenType: 'PAGE_ACCESS_TOKEN',
         connectedAt: new Date().toISOString()
@@ -323,68 +326,53 @@ export class OAuthProviderService {
     code: string,
     redirectUri: string
   ): Promise<OAuthCallbackResult> {
-    const isTestEnv = process.env.NODE_ENV === 'test';
-    const appSecret = process.env.TIKTOK_APP_SECRET || 'tiktok_app_secret_placeholder';
-    const appId = process.env.TIKTOK_APP_ID || 'leadatlas_tiktok_app_id';
+    const { appId, appSecret } = requireTikTokApp();
 
     let advertisers: TikTokAdvertiserAccount[] = [];
-    let accessToken = 'EAA_tiktok_mock_access_token_999';
+    let accessToken = '';
 
-    if (code.startsWith('mock_')) {
-      advertisers = [
-        {
-          advertiser_id: 'tt_adv_demo_777001',
-          advertiser_name: 'LeadAtlas Main Commercial Advertiser'
-        },
-        {
-          advertiser_id: 'tt_adv_demo_777002',
-          advertiser_name: 'LeadAtlas Secondary Campaign Account'
-        }
-      ];
-    } else {
-      // Live TikTok Marketing API OAuth exchange
-      const tokenUrl = 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/';
-      const tokenRes = await fetch(tokenUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          app_id: appId,
-          secret: appSecret,
-          auth_code: code
-        })
-      });
+    // Live TikTok Marketing API OAuth exchange
+    const tokenUrl = 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/';
+    const tokenRes = await fetch(tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app_id: appId,
+        secret: appSecret,
+        auth_code: code
+      })
+    });
 
-      if (!tokenRes.ok) {
-        throw new BadRequestError(`TikTok token exchange failed: HTTP ${tokenRes.status}`);
-      }
+    if (!tokenRes.ok) {
+      throw new BadRequestError(`TikTok token exchange failed: HTTP ${tokenRes.status}`);
+    }
 
-      const tokenData = (await tokenRes.json()) as any;
-      if (tokenData.code !== 0 || !tokenData.data?.access_token) {
-        throw new BadRequestError(tokenData.message || 'Failed to exchange TikTok authorization code');
-      }
+    const tokenData = (await tokenRes.json()) as any;
+    if (tokenData.code !== 0 || !tokenData.data?.access_token) {
+      throw new BadRequestError(tokenData.message || 'Failed to exchange TikTok authorization code');
+    }
 
-      accessToken = tokenData.data.access_token;
-      const advIds: string[] = tokenData.data.advertiser_ids || [];
+    accessToken = tokenData.data.access_token;
+    const advIds: string[] = tokenData.data.advertiser_ids || [];
 
-      // Query detailed advertiser names
-      const advUrl = 'https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/';
-      const advRes = await fetch(advUrl, {
-        method: 'GET',
-        headers: { 'Access-Token': accessToken }
-      });
+    // Query detailed advertiser names
+    const advUrl = 'https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/';
+    const advRes = await fetch(advUrl, {
+      method: 'GET',
+      headers: { 'Access-Token': accessToken }
+    });
 
-      if (advRes.ok) {
-        const advData = (await advRes.json()) as any;
-        const list = advData?.data?.list || [];
-        advertisers = list.map((a: any) => ({
-          advertiser_id: String(a.advertiser_id),
-          advertiser_name: a.advertiser_name
-        }));
-      }
+    if (advRes.ok) {
+      const advData = (await advRes.json()) as any;
+      const list = advData?.data?.list || [];
+      advertisers = list.map((a: any) => ({
+        advertiser_id: String(a.advertiser_id),
+        advertiser_name: a.advertiser_name
+      }));
+    }
 
-      if (advertisers.length === 0 && advIds.length > 0) {
-        advertisers = advIds.map((id) => ({ advertiser_id: String(id), advertiser_name: `TikTok Advertiser (${id})` }));
-      }
+    if (advertisers.length === 0 && advIds.length > 0) {
+      advertisers = advIds.map((id) => ({ advertiser_id: String(id), advertiser_name: `TikTok Advertiser (${id})` }));
     }
 
     if (advertisers.length === 0) {
@@ -545,6 +533,21 @@ export class OAuthProviderService {
       throw new BadRequestError(`Asset ID "${assetId}" is not among the authorized assets for this account`);
     }
 
+    // A Facebook page only works with its own token (TikTok uses one token for all advertisers)
+    let pageCredential = {};
+    if (targetAsset.type === 'PAGE' && targetAsset.id !== persistence.pageId) {
+      const encryptedPageToken = persistence.encryptedPageTokens?.[targetAsset.id];
+      if (typeof encryptedPageToken !== 'string') {
+        throw new BadRequestError('Reconnect Facebook before switching: the access token of this page is not stored');
+      }
+      const pageToken = decryptCredential(encryptedPageToken);
+      pageCredential = {
+        encryptedCredential: encryptedPageToken,
+        credentialMasked: maskCredential(pageToken),
+        credentialLastFour: getCredentialLastFour(pageToken)
+      };
+    }
+
     const updatedPersistence = {
       ...persistence,
       pageId: targetAsset.type === 'PAGE' ? targetAsset.id : persistence.pageId,
@@ -557,6 +560,7 @@ export class OAuthProviderService {
     await prisma.dataSourceConfig.update({
       where: { id: config.id },
       data: {
+        ...pageCredential,
         persistencePolicy: updatedPersistence,
         updatedAt: new Date()
       }
@@ -612,8 +616,8 @@ export class OAuthProviderService {
             method: 'DELETE'
           }).catch(() => {});
         } else if (normalizedProvider.startsWith('tiktok')) {
-          const appId = process.env.TIKTOK_APP_ID || (env as any).TIKTOK_APP_ID;
-          const appSecret = process.env.TIKTOK_APP_SECRET || (env as any).TIKTOK_APP_SECRET;
+          const appId = env.TIKTOK_APP_ID;
+          const appSecret = env.TIKTOK_APP_SECRET;
           if (appId && appSecret) {
             await fetch('https://business-api.tiktok.com/open_api/v1.3/oauth2/revoke_token/', {
               method: 'POST',
