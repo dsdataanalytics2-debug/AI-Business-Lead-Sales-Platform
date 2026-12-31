@@ -63,7 +63,7 @@ describe('Easy email', () => {
 
   it('starts with the list and cannot go on before a list and its origin are given', () => {
     const html = renderToStaticMarkup(<EasyEmailWizard canSend />);
-    expect(html).toContain('CSV file বাছতে এখানে চাপুন');
+    expect(html).toContain('Excel বা CSV file বাছতে এখানে চাপুন');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>List দেখে নিন/);
     expect(html).not.toContain('checked=""');
   });

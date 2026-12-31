@@ -244,6 +244,8 @@ export const leadImportRequestSchema = z
     checkMx: z.boolean().default(false),
     /** Simple email list: no name column needed, country names ("Germany") are understood. */
     simpleList: z.boolean().optional(),
+    /** Also keep the rows in this saved list; `firstRow` is the row number of the first data row of this part. */
+    savedList: z.object({ id: z.string().uuid(), firstRow: z.number().int().min(1).max(100_000) }).strict().optional(),
     /** Validate and report only; create nothing. */
     dryRun: z.boolean().default(false)
   })

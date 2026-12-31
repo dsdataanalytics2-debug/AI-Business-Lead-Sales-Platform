@@ -25,6 +25,9 @@ import {
   type MxResolver
 } from '@leadmate/core';
 import {
+  CONTACT_LIST_LIMITS,
+  Permissions,
+  hasPermission,
   Role,
   ErrorCodes,
   type LeadCreateRequest,
@@ -32,7 +35,7 @@ import {
   type LeadImportReport,
   type LeadImportRowIssue
 } from '@leadmate/shared';
-import { AppError, BadRequestError, ConflictError, ValidationError } from '../lib/errors.js';
+import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../lib/errors.js';
 import type { LeadRequestContext } from './lead.service.js';
 
 /** Most distinct email domains one import may MX-check (keeps the request short). */
@@ -48,6 +51,10 @@ interface ProvenanceInput {
   lawfulBasis: LeadCreateRequest['lawfulBasis'];
   consentNote?: string;
 }
+
+/** Cells are kept as they were, without control characters (PostgreSQL refuses a NUL). */
+// eslint-disable-next-line no-control-regex
+const cleanCell = (cell: string) => cell.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, CONTACT_LIST_LIMITS.CELL_MAX);
 
 type DuplicateIndex = { byEmail: Map<string, string>; byDomain: Map<string, string> };
 
@@ -109,6 +116,15 @@ export class LeadImportService {
     }
     if (records.length > LEAD_IMPORT_MAX_ROWS) {
       throw new BadRequestError(`The CSV has ${records.length} rows; the limit is ${LEAD_IMPORT_MAX_ROWS} per import`);
+    }
+
+    if (input.savedList) {
+      if (!context.role || !hasPermission(context.role as Role, Permissions.CAMPAIGNS_MANAGE)) throw new ForbiddenError('You cannot save contact lists');
+      const list = await prisma.contactList.findFirst({
+        where: { id: input.savedList.id, organizationId: context.organizationId },
+        select: { id: true }
+      });
+      if (!list) throw new NotFoundError('The saved list was not found');
     }
 
     const rejected: LeadImportRowIssue[] = [];
@@ -180,6 +196,27 @@ export class LeadImportService {
       };
       for (const { row } of toCreate) {
         createdLeadIds.push(await this.persistLead(row, provenance, context, null));
+      }
+      if (input.savedList) {
+        const leadOfRow = new Map(toCreate.map((c, i) => [c.rowNumber, createdLeadIds[i]]));
+        const issueOfRow = new Map([...rejected, ...duplicatesOut].map((issue) => [issue.row, issue]));
+        await prisma.contactListEntry.createMany({
+          data: records.map((record, i) => {
+            const issue = issueOfRow.get(i + 1);
+            const leadId = leadOfRow.get(i + 1) ?? issue?.existingLeadId ?? null;
+            return {
+              organizationId: context.organizationId,
+              listId: input.savedList!.id,
+              rowNumber: input.savedList!.firstRow + i,
+              cells: rows[i + 1].slice(0, CONTACT_LIST_LIMITS.COLUMNS_MAX).map(cleanCell),
+              email: cleanCell(record.email ?? '').toLowerCase().slice(0, 320) || null,
+              leadId,
+              skipReason: leadId ? null : (issue?.reason ?? null)
+            };
+          }),
+          // The same part sent again (after a lost connection) changes nothing.
+          skipDuplicates: true
+        });
       }
       await prisma.auditLog.create({
         data: {

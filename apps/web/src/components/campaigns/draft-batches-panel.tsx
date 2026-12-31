@@ -63,7 +63,7 @@ const STATUS_BADGES: Record<
   }
 };
 
-/** The earlier per-lead AI draft batches, shown as a tab of the Campaigns page. */
+/** The earlier per-lead AI draft batches, shown as a tab of the Analysis page. */
 export function DraftBatchesPanel() {
   const { hasPermission } = useAuth();
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);

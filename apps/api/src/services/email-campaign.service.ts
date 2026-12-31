@@ -34,6 +34,7 @@ import {
   sendWindowState,
   findUnknownTemplateVariables,
   hasBrokenPlaceholder,
+  isSenderUsable,
   pickRecipientEmail,
   renderCampaignEmails,
   type CampaignTemplateValues
@@ -41,6 +42,8 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { isTrackingReady } from './campaign-tracking-config.js';
 import { suppressionService } from './suppression.service.js';
+
+const SENDER_PROBLEM = 'The chosen sending address is switched off or not tested yet';
 
 export interface EmailCampaignContext {
   organizationId: string;
@@ -57,6 +60,7 @@ const campaignInclude = {
   product: { select: { name: true } },
   demoLibraryItem: { select: { title: true, demoUrl: true, status: true } },
   file: { select: { id: true, fileName: true, sizeBytes: true } },
+  sender: { select: { id: true, email: true, displayName: true, isActive: true, verifiedAt: true } },
   approvedByUser: { select: { name: true } },
   organization: { select: { name: true } }
 } satisfies Prisma.EmailCampaignInclude;
@@ -93,8 +97,14 @@ export class EmailCampaignService {
     productId: string | null | undefined,
     demoLibraryItemId: string | null | undefined,
     fileId: string | null | undefined,
+    senderId: string | null | undefined,
     organizationId: string
   ): Promise<void> {
+    if (senderId) {
+      const sender = await prisma.emailSender.findFirst({ where: { id: senderId, organizationId }, select: { isActive: true, verifiedAt: true } });
+      if (!sender) throw new ValidationError('The sending address was not found');
+      if (!isSenderUsable(sender)) throw new ValidationError(SENDER_PROBLEM);
+    }
     if (fileId) {
       const file = await prisma.emailCampaignFile.findFirst({ where: { id: fileId, organizationId }, select: { id: true } });
       if (!file) throw new ValidationError('The PDF was not found');
@@ -228,6 +238,7 @@ export class EmailCampaignService {
       trackClicks: c.trackClicks,
       trackOpens: c.trackOpens,
       file: c.file,
+      sender: c.sender && { id: c.sender.id, email: c.sender.email, displayName: c.sender.displayName },
       startedAt: c.startedAt,
       pausedAt: c.pausedAt,
       completedAt: c.completedAt,
@@ -288,7 +299,7 @@ export class EmailCampaignService {
   async create(input: CreateEmailCampaignInput, ctx: EmailCampaignContext): Promise<EmailCampaignDto> {
     const errors = templateErrors(input.steps);
     if (errors.length > 0) throw new ValidationError(errors[0], { problems: errors });
-    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, ctx.organizationId);
+    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, input.senderId, ctx.organizationId);
 
     const id = await prisma.$transaction(async (tx) => {
       const campaign = await tx.emailCampaign.create({
@@ -308,6 +319,7 @@ export class EmailCampaignService {
           trackClicks: input.trackClicks,
           trackOpens: input.trackOpens,
           fileId: input.fileId,
+          senderId: input.senderId,
           steps: {
             // organizationId comes from the campaign (composite relation).
             create: input.steps.map((step, index) => ({
@@ -356,7 +368,7 @@ export class EmailCampaignService {
       const errors = templateErrors(input.steps);
       if (errors.length > 0) throw new ValidationError(errors[0], { problems: errors });
     }
-    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, ctx.organizationId);
+    await this.assertReferences(input.productId, input.demoLibraryItemId, input.fileId, input.senderId, ctx.organizationId);
     const start = input.sendWindowStart ?? campaign.sendWindowStart;
     const end = input.sendWindowEnd ?? campaign.sendWindowEnd;
     const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -379,6 +391,7 @@ export class EmailCampaignService {
       if (input.trackClicks !== undefined) data.trackClicks = input.trackClicks;
       if (input.trackOpens !== undefined) data.trackOpens = input.trackOpens;
       if (input.fileId !== undefined) data.fileId = input.fileId;
+      if (input.senderId !== undefined) data.senderId = input.senderId;
 
       // Guarded on status, so a campaign that started meanwhile is not changed.
       const updated = await tx.emailCampaign.updateMany({
@@ -651,6 +664,7 @@ export class EmailCampaignService {
     if (campaign.file && linksPdf && !isTrackingReady()) {
       problems.push('The PDF cannot be sent yet: customers can open it only when the app is online (PUBLIC_API_URL)');
     }
+    if (campaign.sender && !isSenderUsable(campaign.sender)) problems.push(SENDER_PROBLEM);
     if (counts.ready === 0) problems.push('No contact is ready to receive this campaign');
 
     const reviewHash = computeCampaignApprovalHash({
@@ -670,7 +684,8 @@ export class EmailCampaignService {
       },
       trackClicks: campaign.trackClicks,
       trackOpens: campaign.trackOpens,
-      fileId: campaign.fileId
+      fileId: campaign.fileId,
+      sender: campaign.sender
     });
     return { campaignId: id, counts, reviewHash, canApprove: problems.length === 0, problems };
   }
@@ -712,6 +727,7 @@ export class EmailCampaignService {
     if (campaign.status !== EmailCampaignStatus.APPROVED || !campaign.approvalHash) {
       throw new ConflictError('Only an approved campaign can be started', { status: campaign.status });
     }
+    if (campaign.sender && !isSenderUsable(campaign.sender)) throw new ValidationError(SENDER_PROBLEM);
     const now = new Date();
     await prisma.$transaction(async (tx) => {
       const updated = await tx.emailCampaign.updateMany({
@@ -745,6 +761,7 @@ export class EmailCampaignService {
     if (campaign.status !== EmailCampaignStatus.PAUSED) {
       throw new ConflictError('Only a paused campaign can be resumed', { status: campaign.status });
     }
+    if (campaign.sender && !isSenderUsable(campaign.sender)) throw new ValidationError(SENDER_PROBLEM);
     await prisma.$transaction(async (tx) => {
       const updated = await tx.emailCampaign.updateMany({
         where: { id, organizationId: ctx.organizationId, status: EmailCampaignStatus.PAUSED },

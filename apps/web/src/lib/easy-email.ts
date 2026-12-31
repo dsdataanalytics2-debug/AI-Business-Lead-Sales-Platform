@@ -3,10 +3,14 @@
  * Everything runs through the normal campaign API, so all its checks stay in force.
  */
 import {
+  CONTACT_LIST_LIMITS,
   EmailCampaignStatus,
   UnknownBasisPolicy,
   countryName,
+  csvText,
+  parseCsv,
   splitContactList,
+  type ContactListSendableDto,
   type EmailCampaignDto,
   type EmailCampaignPreviewDto,
   type EmailCampaignRecipientDto,
@@ -16,6 +20,7 @@ import {
 } from '@leadmate/shared';
 import { ApiClientError, request } from './api-client';
 import { emailCampaignApi, type EmailCampaignForm } from './email-campaign-api';
+import { contactListApi } from './saved-list-api';
 
 /** The importer looks up at most 100 mail domains per request. */
 const ROWS_PER_PART = 100;
@@ -38,8 +43,12 @@ export const REJECT_REASON_BN: Record<string, string> = {
   DISPOSABLE_EMAIL: 'অস্থায়ী (ভুয়া) email',
   INVALID_COUNTRY: 'দেশ লেখা নেই বা চেনা যায়নি',
   NO_MAIL_SERVER: 'এই ঠিকানায় email পৌঁছাবে না',
-  SUPPRESSED: 'আর email চান না বলে জানিয়েছেন',
-  DUPLICATE_IN_FILE: 'list-এ দুবার আছে'
+  SUPPRESSED: 'আর email চান না, বা আগের email ফেরত এসেছে',
+  DUPLICATE_IN_FILE: 'list-এ দুবার আছে',
+  BOUNCED: 'আগের email ফেরত এসেছে (bounce)',
+  STOPPED: 'আর email চান না বলে জানিয়েছেন',
+  SKIPPED: 'list-এর এই লাইনগুলোয় ঠিক email নেই',
+  CONTACT_DELETED: 'contact-টা app থেকে মুছে ফেলা হয়েছে'
 };
 
 export const BLOCK_REASON_BN: Record<string, string> = {
@@ -100,6 +109,56 @@ export function decodeListFile(buffer: ArrayBuffer): string {
   }
 }
 
+type ExcelCell = string | number | boolean | Date | null;
+
+/** The first sheet that has an email address, as CSV text; the first sheet with anything in it when none has. */
+export function excelSheetsToCsv(sheets: readonly { data: readonly (readonly ExcelCell[])[] }[]): string {
+  const filled = sheets.filter((s) => s.data.some((row) => row.some((cell) => cell !== null && cell !== '')));
+  const sheet = filled.find((s) => s.data.some((row) => row.some((cell) => typeof cell === 'string' && /\S@\S/.test(cell)))) ?? filled[0];
+  if (!sheet) return '';
+  const text = (cell: ExcelCell | undefined) =>
+    cell === null || cell === undefined ? '' : cell instanceof Date ? cell.toISOString().slice(0, 10) : String(cell).replace(/\s+/g, ' ').trim();
+  const rows = sheet.data.map((row) => Array.from(row, text)).filter((row) => row.some((cell) => cell !== ''));
+  // Columns without a title and without any value are only formatting.
+  const used = (rows[0] ?? []).map((_, column) => column).filter((column) => rows.some((row) => row[column]));
+  return csvText(rows.map((row) => used.map((column) => row[column] ?? '')));
+}
+
+/** Reads a chosen .xlsx or CSV file as CSV text. The file stays in the browser. */
+export async function readListFile(file: File): Promise<string> {
+  if (!/\.xlsx$/i.test(file.name)) return decodeListFile(await file.arrayBuffer());
+  const { default: readSheets } = await import('read-excel-file/universal-single-thread');
+  return excelSheetsToCsv(await readSheets(await file.arrayBuffer()));
+}
+
+/** Keeps the list as a saved Excel; its rows are added by processList. */
+export async function createSavedList(list: EasyList, fileName: string, now: Date): Promise<string> {
+  const { parts } = splitContactList(list.text, ROWS_PER_PART);
+  const header = parseCsv(parts[0] ?? '')[0] ?? ['email'];
+  const name = fileName.replace(/\.[a-z0-9]+$/i, '').trim() || `Paste করা list ${now.toISOString().slice(0, 10)}`;
+  const { id } = await contactListApi.create({
+    name: name.slice(0, CONTACT_LIST_LIMITS.NAME_MAX),
+    fileName: fileName || null,
+    columns: header.slice(0, CONTACT_LIST_LIMITS.COLUMNS_MAX),
+    lawfulBasis: list.basis
+  });
+  return id;
+}
+
+/** A saved list as a checked list: only people who may still get email. */
+export function sendableToResult(list: ContactListSendableDto): ListResult {
+  const left = (['BOUNCED', 'STOPPED', 'SKIPPED'] as const).map((state) => ({ reason: state, rows: list.counts[state] }));
+  return {
+    rows: list.rows,
+    added: 0,
+    existing: list.leadIds.length,
+    leadIds: list.leadIds,
+    countries: list.countries,
+    withoutName: list.withoutName,
+    skipped: left.filter((s) => s.rows > 0)
+  };
+}
+
 export interface EasyList {
   text: string;
   defaultCountry: string;
@@ -147,8 +206,16 @@ export function mergeListReports(rows: number, reports: readonly LeadImportRepor
   };
 }
 
-/** Checks (save = false) or saves the list, part by part. Safe to repeat: contacts are never added twice. */
-export async function processList(list: EasyList, save: boolean, onProgress: (done: number, total: number) => void): Promise<ListResult> {
+/**
+ * Checks (save = false) or saves the list, part by part; saving also fills the saved list.
+ * Safe to repeat: contacts and rows are never added twice.
+ */
+export async function processList(
+  list: EasyList,
+  save: boolean,
+  onProgress: (done: number, total: number) => void,
+  savedListId?: string
+): Promise<ListResult> {
   const { rows, parts } = splitContactList(list.text, ROWS_PER_PART);
   const reports: LeadImportReport[] = [];
   onProgress(0, rows);
@@ -162,6 +229,7 @@ export async function processList(list: EasyList, save: boolean, onProgress: (do
         ...(list.defaultCountry ? { defaultCountry: list.defaultCountry } : {}),
         checkMx: true,
         simpleList: true,
+        ...(save && savedListId ? { savedList: { id: savedListId, firstRow: reports.length * ROWS_PER_PART + 1 } } : {}),
         dryRun: !save
       })
     });
@@ -229,6 +297,8 @@ export interface EasyEmail {
   body: string;
   reminder: string | null;
   fileId: string | null;
+  /** Null: the main address of the app. */
+  senderId?: string | null;
   when: 'OFFICE_HOURS' | 'ANY_TIME';
   perDay: number;
 }
@@ -256,6 +326,7 @@ export function buildCampaignForm(email: EasyEmail, countries: readonly string[]
     trackClicks: true,
     trackOpens: true,
     fileId: email.fileId,
+    senderId: email.senderId ?? null,
     steps: [
       { delayDays: 0, subjectTemplate: email.subject, bodyTemplate: email.fileId ? withPdfLine(email.body) : email.body },
       ...(email.reminder ? [{ delayDays: 3, subjectTemplate: `Re: ${email.subject}`.slice(0, 200), bodyTemplate: email.reminder }] : [])
@@ -311,6 +382,7 @@ export function errorBn(err: unknown): string {
   if (/AI limit|Too many AI/i.test(err.message)) return 'AI-এর আজকের বা এই মুহূর্তের সীমা শেষ। একটু পরে আবার চেষ্টা করুন, অথবা নিচে নিজে লিখুন।';
   if (/AI could not/i.test(err.message)) return 'AI এবার লিখতে পারেনি। আবার চাপুন, অথবা নিচে নিজে লিখুন।';
   if (/link must start/i.test(err.message)) return 'Link-টা ঠিক নেই। https:// দিয়ে শুরু করে পুরো link দিন।';
+  if (/sending address is switched off/i.test(err.message)) return 'যে mail থেকে পাঠাতে চান সেটা বন্ধ, বা test করা হয়নি। Settings → আমাদের Email-এ দেখুন, অথবা অন্য mail বাছুন।';
   if (/changed/i.test(err.message)) return 'এর মধ্যে কিছু বদলে গেছে। একবার "পেছনে" গিয়ে আবার দেখুন।';
   const detail = err.fields && Object.keys(err.fields).length ? Object.values(err.fields).join(' ') : err.message;
   return `কাজটা হয়নি: ${detail}`;

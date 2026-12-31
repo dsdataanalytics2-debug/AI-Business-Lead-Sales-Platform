@@ -2,10 +2,13 @@
  * M10 step C scheduler. Runs every minute in the worker (one process at a time).
  * It never sends: it creates EmailCampaignMessage rows for due recipients and
  * hands their ids to the send queue, within every cap:
- * campaign daily limit, mailbox ceiling + warm-up, even pacing over the send
- * window, and a per-minute maximum. The sender re-checks every email.
+ * campaign daily limit, mailbox limit + warm-up, warm-up of the sending domain,
+ * the total of all mailboxes, even pacing over the send window, and a
+ * per-minute maximum. The sender re-checks every email.
  */
 import defaultPrisma, { Prisma, type PrismaClient } from '@leadmate/db';
+import { pauseEmailCampaign } from './campaign-data.js';
+import { SENDER_NOT_USABLE_REASON, isSenderUsable } from './email-sender.js';
 import {
   CAMPAIGN_SEND_RETRY,
   mailboxDailyCap,
@@ -16,9 +19,9 @@ import {
 
 export interface CampaignSchedulerOptions {
   readonly prisma?: PrismaClient;
-  /** The sending mailbox (SMTP_FROM_EMAIL); caps are counted per mailbox. */
+  /** The main address (SMTP_FROM_EMAIL), used by campaigns without a chosen sender. */
   readonly fromEmail: string;
-  /** Owner's ceiling per mailbox per UTC day (SMTP_DAILY_LIMIT). */
+  /** Owner's ceiling for all mailboxes together per UTC day (SMTP_DAILY_LIMIT). */
   readonly mailboxDailyLimit: number;
   /** Adds a send job; `attempt` makes the job id unique per try. */
   readonly enqueue: (messageId: string, attempt: number) => Promise<void>;
@@ -33,6 +36,14 @@ export interface CampaignTickSummary {
   completedCampaigns: number;
   mailboxCap: number;
   mailboxUsedToday: number;
+}
+
+/** What a mailbox may still queue now. The domain part is shared by all mailboxes of the domain. */
+interface MailboxBudget {
+  readonly cap: number;
+  readonly used: number;
+  left: number;
+  readonly domain: { left: number };
 }
 
 const IN_FLIGHT = ['QUEUED', 'RETRY', 'SENDING'];
@@ -65,18 +76,33 @@ export class CampaignScheduler {
     summary.interrupted = await this.markInterrupted(now);
     summary.requeued = await this.requeue(now);
 
-    const first = await this.prisma.emailCampaignMessage.findFirst({
-      where: { fromEmail: this.fromEmail, sentAt: { not: null } },
-      orderBy: { sentAt: 'asc' },
-      select: { sentAt: true }
+    const ceiling = this.options.mailboxDailyLimit;
+    const domains = new Map<string, { left: number }>();
+    const mailboxes = new Map<string, MailboxBudget>();
+    const budgetOf = async (address: string, limit: number): Promise<MailboxBudget> => {
+      let budget = mailboxes.get(address);
+      if (!budget) {
+        const domainName = address.slice(address.lastIndexOf('@') + 1);
+        let domain = domains.get(domainName);
+        if (!domain) {
+          // Mail services judge the domain, so more addresses do not make its warm-up faster.
+          const { cap, used } = await this.usage({ endsWith: `@${domainName}` }, ceiling, now);
+          domain = { left: Math.max(0, cap - used) };
+          domains.set(domainName, domain);
+        }
+        const { cap, used } = await this.usage(address, Math.min(limit, ceiling), now);
+        budget = { cap, used, left: Math.max(0, cap - used), domain };
+        mailboxes.set(address, budget);
+      }
+      return budget;
+    };
+    const main = await budgetOf(this.fromEmail, ceiling);
+    summary.mailboxCap = main.cap;
+    summary.mailboxUsedToday = main.used;
+    const usedByAll = await this.prisma.emailCampaignMessage.count({
+      where: { queuedAt: { gte: utcDayStart(now) }, status: COUNTED }
     });
-    const mailboxCap = mailboxDailyCap({ ceiling: this.options.mailboxDailyLimit, firstSentAt: first?.sentAt ?? null, now });
-    const mailboxUsed = await this.prisma.emailCampaignMessage.count({
-      where: { fromEmail: this.fromEmail, queuedAt: { gte: utcDayStart(now) }, status: COUNTED }
-    });
-    summary.mailboxCap = mailboxCap;
-    summary.mailboxUsedToday = mailboxUsed;
-    let mailboxLeft = Math.max(0, mailboxCap - mailboxUsed);
+    let totalLeft = Math.max(0, ceiling - usedByAll);
     let tickLeft = this.maxPerTick;
 
     const campaigns = await this.prisma.emailCampaign.findMany({
@@ -90,7 +116,8 @@ export class CampaignScheduler {
         sendWindowStart: true,
         sendWindowEnd: true,
         sendDays: true,
-        steps: { select: { stepNumber: true } }
+        steps: { select: { stepNumber: true } },
+        sender: { select: { email: true, dailyLimit: true, isActive: true, verifiedAt: true } }
       }
     });
 
@@ -99,7 +126,16 @@ export class CampaignScheduler {
         summary.completedCampaigns++;
         continue;
       }
-      if (mailboxLeft <= 0 || tickLeft <= 0) continue;
+      if (campaign.sender && !isSenderUsable(campaign.sender)) {
+        await pauseEmailCampaign(this.prisma, {
+          campaignId: campaign.id,
+          organizationId: campaign.organizationId,
+          reason: SENDER_NOT_USABLE_REASON,
+          now
+        });
+        continue;
+      }
+      if (totalLeft <= 0 || tickLeft <= 0) continue;
 
       const window = sendWindowState(
         {
@@ -112,12 +148,16 @@ export class CampaignScheduler {
       );
       if (!window.open || !window.openedAt) continue;
 
+      const fromEmail = campaign.sender?.email ?? this.fromEmail;
+      const mailbox = await budgetOf(fromEmail, campaign.sender?.dailyLimit ?? ceiling);
       const usedToday = await this.prisma.emailCampaignMessage.count({
         where: { campaignId: campaign.id, queuedAt: { gte: window.openedAt }, status: COUNTED }
       });
       const allowance = Math.min(
         pacedAllowance({ dailyCap: campaign.dailyLimit, usedToday, window }),
-        mailboxLeft,
+        mailbox.left,
+        mailbox.domain.left,
+        totalLeft,
         tickLeft
       );
       if (allowance <= 0) continue;
@@ -137,20 +177,36 @@ export class CampaignScheduler {
       const stepNumbers = new Set(campaign.steps.map((s) => s.stepNumber));
       for (const recipient of due) {
         const stepNumber = recipient.currentStep + 1;
-        const messageId = await this.createMessage(campaign, recipient, stepNumber, stepNumbers.has(stepNumber), now);
+        const messageId = await this.createMessage(campaign, fromEmail, recipient, stepNumber, stepNumbers.has(stepNumber), now);
         if (!messageId) continue;
         await this.options.enqueue(messageId, 0);
         summary.queued++;
-        mailboxLeft--;
+        mailbox.left--;
+        mailbox.domain.left--;
+        totalLeft--;
         tickLeft--;
       }
     }
     return summary;
   }
 
+  /** Today's cap (warm-up from the first email, never above the limit) and use of an address or a whole domain. */
+  private async usage(fromEmail: string | { endsWith: string }, limit: number, now: Date): Promise<{ cap: number; used: number }> {
+    const first = await this.prisma.emailCampaignMessage.findFirst({
+      where: { fromEmail, sentAt: { not: null } },
+      orderBy: { sentAt: 'asc' },
+      select: { sentAt: true }
+    });
+    const used = await this.prisma.emailCampaignMessage.count({
+      where: { fromEmail, queuedAt: { gte: utcDayStart(now) }, status: COUNTED }
+    });
+    return { cap: mailboxDailyCap({ ceiling: limit, firstSentAt: first?.sentAt ?? null, now }), used };
+  }
+
   /** Creates the message and takes the recipient out of the due list, atomically. */
   private async createMessage(
     campaign: { id: string; organizationId: string },
+    fromEmail: string,
     recipient: { id: string; email: string | null; currentStep: number },
     stepNumber: number,
     stepExists: boolean,
@@ -182,7 +238,7 @@ export class CampaignScheduler {
             stepNumber,
             status: 'QUEUED',
             toEmail: recipient.email!,
-            fromEmail: this.fromEmail,
+            fromEmail,
             queuedAt: now
           },
           select: { id: true }

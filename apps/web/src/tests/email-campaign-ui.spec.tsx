@@ -61,6 +61,7 @@ const campaign: EmailCampaignDto = {
   trackClicks: true,
   trackOpens: true,
   file: null,
+  sender: null,
   startedAt: null,
   pausedAt: null,
   completedAt: null,

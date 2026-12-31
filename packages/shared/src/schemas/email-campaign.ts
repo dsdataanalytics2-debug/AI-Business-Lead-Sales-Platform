@@ -120,6 +120,8 @@ const campaignFields = {
   trackClicks: z.boolean(),
   trackOpens: z.boolean(),
   fileId: z.string().uuid('Invalid PDF').nullable().optional(),
+  /** Address the emails come from; null is the main address of the app. */
+  senderId: z.string().uuid('Invalid sending address').nullable().optional(),
   steps: stepsSchema
 };
 
@@ -136,7 +138,8 @@ export const createEmailCampaignSchema = z
     sendDays: campaignFields.sendDays.default([1, 2, 3, 4, 5]),
     trackClicks: campaignFields.trackClicks.default(true),
     trackOpens: campaignFields.trackOpens.default(true),
-    fileId: campaignFields.fileId.transform((v) => v ?? null)
+    fileId: campaignFields.fileId.transform((v) => v ?? null),
+    senderId: campaignFields.senderId.transform((v) => v ?? null)
   })
   .strict()
   .superRefine(windowRefinement);
@@ -157,6 +160,7 @@ export const updateEmailCampaignSchema = z
     trackClicks: campaignFields.trackClicks.optional(),
     trackOpens: campaignFields.trackOpens.optional(),
     fileId: campaignFields.fileId,
+    senderId: campaignFields.senderId,
     steps: stepsSchema.optional()
   })
   .strict()
@@ -301,6 +305,8 @@ export interface EmailCampaignDto {
   trackClicks: boolean;
   trackOpens: boolean;
   file: EmailCampaignFileDto | null;
+  /** Null: the main address of the app. */
+  sender: { id: string; email: string; displayName: string | null } | null;
   startedAt: string | Date | null;
   pausedAt: string | Date | null;
   completedAt: string | Date | null;

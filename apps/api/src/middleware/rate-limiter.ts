@@ -313,6 +313,12 @@ export async function campaignExportRateLimiter(req: Request, res: Response, nex
   await applyRateLimit('campaign-export', key, 10, 60, 'Too many downloads. Please try again in a minute.', req, res, next);
 }
 
+/** Test emails of sending addresses: 10 per hour per tenant. */
+export async function emailSenderTestRateLimiter(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const key = req.user?.organizationId || req.ip || 'anonymous';
+  await applyRateLimit('email-sender-test', key, 10, 3600, 'Too many test emails. Please try again later.', req, res, next);
+}
+
 /**
  * Public SES (SNS) webhook: 600 requests/min per IP; each request is also signature-checked.
  */
