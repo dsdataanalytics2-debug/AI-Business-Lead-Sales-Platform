@@ -44,6 +44,9 @@ const envSchema = z.object({
   DEFAULT_TIMEZONE: z.string().default('Asia/Dhaka'),
   DEFAULT_CURRENCY: z.string().default('BDT'),
 
+  /** Main sending address, only shown in the app; the worker does the sending. */
+  SMTP_FROM_EMAIL: z.string().optional(),
+
   // Outreach Delivery Provider Configuration
   OUTREACH_WHATSAPP_PROVIDER: z.enum(['mock', 'meta']).optional(),
   META_WHATSAPP_ACCESS_TOKEN: z.string().optional(),

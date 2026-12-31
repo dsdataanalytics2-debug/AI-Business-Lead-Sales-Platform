@@ -1,6 +1,14 @@
 # LeadMate Progress Tracking
 
-## Last session summary (2026-12-25 — AI writes the campaign email)
+## Last session summary (2026-12-31 — saved Excel lists, several sending addresses)
+- `/send` reads `.xlsx` directly (in the browser) and saves each list; "আমার Excel" (`/lists`) shows its rows, who got an email, replied or bounced, and sends to it again. Lists used before this day were not saved.
+- A permanently bounced address leaves every saved list at once: the state is read from the SuppressionList, not copied. Such rows stay visible under "Bounce" and are not in the download. Temporary failures do not remove an address.
+- Settings → "আমাদের Email": an admin adds addresses of our own domain (sent through the same SES account); each works only after a test email was accepted. A campaign, its follow-ups and the answers to replies use the chosen address, and the approval covers it.
+- Limits: per address, warm-up per address and per domain, and `SMTP_DAILY_LIMIT` is now the total of all addresses.
+- The Campaigns page is called "Analysis" (same URL). The AI email button says why it is off.
+- Owner to do: verify each sending domain in SES before testing its address.
+
+## Earlier session (2026-12-25 — AI writes the campaign email)
 - `/send` step 2 starts with "AI দিয়ে email লেখান": choose a product (or type one), optional notes and link; the language follows the countries of the list (17 languages, English for mixed lists). The AI writes subject, body and reminder as text to edit, plus a Bangla summary so the approver understands an email in another language.
 - `POST /api/v1/email-campaigns/ai-draft` (campaigns:manage, 10/min per organization, audited, usage recorded). It saves and sends nothing; review and approval are unchanged.
 - Checks on the AI text: amounts that are not in the facts are shown as warnings, unknown links become `[link]`, unknown fields become `[...]`, and a text with `[...]` cannot go on.

@@ -18,7 +18,8 @@ import {
   X,
   ExternalLink,
   ChevronDown,
-  Database
+  Database,
+  Mail
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { apiClient } from '@/lib/api-client';
@@ -260,6 +261,13 @@ export default function AiModelsSettingsPage() {
           >
             <Sparkles className="w-4 h-4 text-amber-400" />
             AI Models & Gemini
+          </a>
+          <a
+            href="/settings/email-senders"
+            className="px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700 flex items-center gap-2 transition"
+          >
+            <Mail className="w-4 h-4" />
+            আমাদের Email
           </a>
         </div>
 

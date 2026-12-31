@@ -28,7 +28,7 @@ import {
   resolveCampaignEmailProvider,
   startCampaignSchedulerLoop
 } from './workers/campaign-send.worker.js';
-import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, deriveCampaignClickSecret, isPublicUrl, sesMessageIdDomain } from '@leadmate/core';
+import { CampaignAnswerSender, CampaignMessageSender, CampaignScheduler, EmailSenderTester, deriveCampaignClickSecret, isPublicUrl, sesMessageIdDomain } from '@leadmate/core';
 import { startSenderHeartbeat, waitForRedis } from './config/sender-heartbeat.js';
 import { workerEnv } from './config/env.js';
 import { createRedisConnection } from './config/redis.js';
@@ -128,7 +128,8 @@ async function startWorker() {
           fromEmail,
           mailboxDailyLimit: workerEnv.SMTP_DAILY_LIMIT,
           enqueue: createCampaignEnqueue(campaignSendQueue)
-        })
+        }),
+        new EmailSenderTester({ provider: emailProvider })
       ),
       redis: createRedisConnection({ name: 'campaign-scheduler' }),
       lockKey: `${REDIS_PREFIX}:campaign-scheduler:lock`,

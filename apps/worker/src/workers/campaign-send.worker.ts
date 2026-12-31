@@ -17,6 +17,7 @@ import {
   CampaignMessageSender,
   type CampaignAnswerSender,
   CampaignScheduler,
+  type EmailSenderTester,
   createDefaultOutreachDeliveryProviderRegistry,
   type CampaignSendResult,
   type OutreachDeliveryProvider
@@ -89,12 +90,14 @@ export function createCampaignSendWorker(options: {
 }
 
 /**
- * One tick: first the answers people approved (step E), then the campaign
- * schedule. A problem with the answers never stops the campaigns.
+ * One tick: first the answers people approved (step E), then test emails of new
+ * sending addresses, then the campaign schedule. A problem with the first two
+ * never stops the campaigns.
  */
 export function createCampaignTick(
   answers: Pick<CampaignAnswerSender, 'tick'>,
-  scheduler: Pick<CampaignScheduler, 'tick'>
+  scheduler: Pick<CampaignScheduler, 'tick'>,
+  senderTests?: Pick<EmailSenderTester, 'tick'>
 ): Pick<CampaignScheduler, 'tick'> {
   return {
     async tick() {
@@ -103,6 +106,12 @@ export function createCampaignTick(
         if (done.sent || done.failed || done.retry) logger.info(done, 'Approved answers processed');
       } catch (err) {
         logger.error({ error: (err as Error).message }, 'Sending approved answers failed');
+      }
+      try {
+        const tests = await senderTests?.tick();
+        if (tests?.sent || tests?.failed) logger.info(tests, 'Test emails of sending addresses processed');
+      } catch (err) {
+        logger.error({ error: (err as Error).message }, 'Testing sending addresses failed');
       }
       return scheduler.tick();
     }

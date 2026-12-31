@@ -54,6 +54,8 @@ export interface EmailOutreachProviderSendInput extends BaseOutreachProviderSend
   readonly references?: readonly string[];
   /** Invisible image that counts opens. Only for providers with supportsOpenPixel. */
   readonly openPixelUrl?: string;
+  /** Sends from this address of our own domain instead of the provider's configured one. */
+  readonly from?: { readonly email: string; readonly name?: string | null };
 }
 
 /**

@@ -14,3 +14,5 @@ export * from './campaign-reply-text.js';
 export * from './campaign-reply-draft.js';
 export * from './campaign-email-draft.js';
 export * from './campaign-answers.js';
+export * from './email-sender.js';
+export * from './contact-list.js';

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Megaphone, Mail, FileText, Inbox } from 'lucide-react';
+import { BarChart3, Mail, FileText, Inbox } from 'lucide-react';
 import { SenderWarning } from '@/components/easy/sender-warning';
 import { AppShell } from '@/components/layout/app-shell';
 import { EmailResults } from '@/components/campaigns/email-results';
@@ -33,11 +33,11 @@ export default function CampaignsPage() {
       <div className="space-y-6">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400">
-            <Megaphone className="w-6 h-6" />
+            <BarChart3 className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">Campaigns</h1>
-            <p className="text-sm text-slate-400">Reach many contacts with one approved campaign.</p>
+            <h1 className="text-2xl font-bold tracking-tight text-white">Analysis</h1>
+            <p className="text-sm text-slate-400">Who got, opened, clicked and answered your emails.</p>
           </div>
           <Link href="/send" lang="bn" className="ml-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">
             সহজে ইমেইল পাঠান

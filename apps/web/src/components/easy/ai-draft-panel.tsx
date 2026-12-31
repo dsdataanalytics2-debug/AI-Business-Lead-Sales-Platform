@@ -229,6 +229,11 @@ export function AiDraftPanel(props: {
         {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
         {busy ? 'AI লিখছে, একটু অপেক্ষা করুন' : state.draft ? 'আবার নতুন করে লেখান' : 'AI দিয়ে লেখান'}
       </button>
+      {!busy && !canWrite && (
+        <p className="text-base text-amber-200">
+          {state.other ? 'আগে লিখুন কী বিক্রি করবেন, তারপর বাটন চালু হবে।' : 'আগে উপরে "কী নিয়ে email?" থেকে একটা বেছে নিন, তারপর বাটন চালু হবে।'}
+        </p>
+      )}
       {error && (
         <p role="alert" className="flex items-start gap-2 text-base text-rose-200">
           <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" /> {error}

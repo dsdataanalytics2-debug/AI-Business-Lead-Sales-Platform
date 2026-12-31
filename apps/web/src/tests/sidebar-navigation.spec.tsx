@@ -55,7 +55,7 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
     mockHasPermission.mockReturnValue(true);
 
     const html = renderToStaticMarkup(<AppShell><div>Content</div></AppShell>);
-    const order = ['Find buyers', 'Products', 'Buyer Missions', 'Business Search', 'CRM', 'Contacts', 'Outreach', 'Campaigns', 'Demo Library', 'Admin', 'Team', 'Settings'];
+    const order = ['Find buyers', 'Products', 'Buyer Missions', 'Business Search', 'CRM', 'Contacts', 'Outreach', 'Analysis', 'আমার Excel', 'Demo Library', 'Admin', 'Team', 'Settings'];
     let last = html.indexOf('Dashboard');
     expect(last).toBeGreaterThanOrEqual(0);
     for (const label of order) {
@@ -79,6 +79,7 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
       { href: '/leads', pageFile: 'leads/page.tsx' },
       { href: '/business-search', pageFile: 'business-search/page.tsx' },
       { href: '/campaigns', pageFile: 'campaigns/page.tsx' },
+      { href: '/lists', pageFile: 'lists/page.tsx' },
       { href: '/pipeline', pageFile: 'pipeline/page.tsx' },
       { href: '/demos', pageFile: 'demos/page.tsx' },
       { href: '/team', pageFile: 'team/page.tsx' },
@@ -108,6 +109,7 @@ describe('Sidebar Navigation & Fast-Track Route Completion', () => {
     // Should NOT see Team (requires USERS_READ), Campaigns (requires CAMPAIGNS_MANAGE), Demos (requires DEMOS_GENERATE), Settings (requires USERS_MANAGE)
     expect(html).not.toContain('href="/team"');
     expect(html).not.toContain('href="/campaigns"');
+    expect(html).not.toContain('href="/lists"');
     expect(html).not.toContain('href="/demos"');
     expect(html).not.toContain('href="/settings"');
     // A section with no visible items shows no heading

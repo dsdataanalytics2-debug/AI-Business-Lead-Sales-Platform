@@ -176,11 +176,22 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
   /** Builds the exact message that would be sent (exported for tests and previews). */
   public buildMessage(input: EmailOutreachProviderSendInput): SmtpMessage {
     const to = input.recipientNormalized.trim().toLowerCase();
-    const fromEmail = this.config.fromEmail.trim();
+    const fromEmail = (input.from?.email ?? this.config.fromEmail).trim();
+    if (!EMAIL_RE.test(fromEmail)) {
+      throw new OutreachDeliveryProviderError({
+        code: OutreachProviderErrorCode.INVALID_INPUT,
+        safeMessage: 'The sending address is not a valid email address',
+        retryable: false,
+        providerName: this.name
+      });
+    }
+    // Replies always reach the mailbox we read, whichever address the email comes from.
+    const replyTo = this.config.replyTo?.trim() || (input.from ? this.config.fromEmail.trim() : undefined);
     const fromDomain = fromEmail.split('@')[1];
     const token = createUnsubscribeToken({ o: input.organizationId, e: to, d: input.deliveryId }, this.config.unsubscribeSecret);
     const unsubscribeUrl = buildUnsubscribeUrl(this.config.unsubscribeBaseUrl, token);
-    const name = this.config.fromName ? headerSafe(this.config.fromName).replace(/["\\]/g, '') : '';
+    const fromName = input.from?.name?.trim() || this.config.fromName;
+    const name = fromName ? headerSafe(fromName).replace(/["\\]/g, '') : '';
 
     const footer = [
       '',
@@ -193,7 +204,7 @@ export class SmtpEmailDeliveryProvider implements OutreachDeliveryProvider {
     return {
       from: name ? `"${name}" <${fromEmail}>` : fromEmail,
       to,
-      ...(this.config.replyTo ? { replyTo: this.config.replyTo.trim() } : {}),
+      ...(replyTo ? { replyTo } : {}),
       subject: headerSafe(input.subject && input.subject.trim() ? input.subject : 'Hello'),
       text,
       ...(input.openPixelUrl ? { html: textToHtmlEmail(text, input.openPixelUrl) } : {}),

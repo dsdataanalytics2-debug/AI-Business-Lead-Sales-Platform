@@ -8,7 +8,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, FileUp, Loader2, Send } from 'lucide-react';
-import { findEmails, splitContactList, type EmailCampaignFileDto } from '@leadmate/shared';
+import { findEmails, splitContactList, type ContactListSummaryDto, type EmailCampaignFileDto, type EmailSenderListDto } from '@leadmate/shared';
+import { contactListApi, emailSenderApi } from '@/lib/saved-list-api';
 import { PdfPicker } from '@/components/campaigns/pdf-picker';
 import { CountrySelect } from '@/components/country-select';
 import { AiDraftPanel, EMPTY_AI_DRAFT, type AiDraftState } from './ai-draft-panel';
@@ -24,12 +25,14 @@ import {
   bnNumber,
   buildCampaignForm,
   countryLabel,
-  decodeListFile,
+  createSavedList,
   errorBn,
   nextOpeningBn,
   prepareCampaign,
   processList,
+  readListFile,
   sendTimes,
+  sendableToResult,
   unfilledParts,
   type EasyBasis,
   type EasyEmail,
@@ -118,6 +121,29 @@ export function ListSummary(props: { result: ListResult; countries: string[]; on
   );
 }
 
+/** Which of our addresses the emails come from. Only tested addresses can be chosen. */
+export function SenderSelect(props: { senders: EmailSenderListDto | null; value: string; onChange: (id: string) => void }) {
+  const usable = props.senders?.senders.filter((s) => s.usable) ?? [];
+  const main = props.senders?.mainEmail;
+  return (
+    <div>
+      <label htmlFor="easy-sender" className={question}>
+        কোন mail থেকে যাবে?
+      </label>
+      <select id="easy-sender" className={input} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+        <option value="">{main ? `${main} (মূল mail)` : 'মূল mail'}</option>
+        {usable.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.email}
+            {s.displayName ? ` (${s.displayName})` : ''}
+          </option>
+        ))}
+      </select>
+      <p className="text-sm text-slate-400 mt-1">নতুন mail যোগ করতে: Settings → আমাদের Email। Customer উত্তর দিলে তা এখনকার inbox-এই আসবে।</p>
+    </div>
+  );
+}
+
 export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -133,7 +159,13 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
   const [basis, setBasis] = useState<EasyBasis | ''>('');
   const [checked, setChecked] = useState<ListResult | null>(null);
   const [countries, setCountries] = useState<string[]>([]);
+  /** Saved lists to choose from, the chosen one, and the one this file is being saved as. */
+  const [savedLists, setSavedLists] = useState<ContactListSummaryDto[]>([]);
+  const [chosenList, setChosenList] = useState('');
+  const [savedListId, setSavedListId] = useState<string | null>(null);
   // Step 2
+  const [senders, setSenders] = useState<EmailSenderListDto | null>(null);
+  const [senderId, setSenderId] = useState('');
   const [ai, setAi] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -155,15 +187,48 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
     window.scrollTo(0, 0);
   }, [step, sent]);
 
+  useEffect(() => {
+    contactListApi.list().then(setSavedLists).catch(() => setSavedLists([]));
+    emailSenderApi.list().then(setSenders).catch(() => setSenders(null));
+    // /send?list=<id>: "send to this Excel again".
+    const wanted = new URLSearchParams(window.location.search).get('list');
+    if (wanted) chooseSavedList(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const text = fileText || findEmails(pasted).join('\n');
 
   /** Any change to the list means it must be checked again, and belongs to a new campaign. */
   function listChanged() {
     setChecked(null);
     setSavedIds(null);
+    setSavedListId(null);
     setCampaignId(null);
     setReady(null);
     setError(null);
+  }
+
+  /** A saved Excel needs no new check: bounced and opted-out addresses are already left out. */
+  function chooseSavedList(id: string) {
+    listChanged();
+    setChosenList(id);
+    setFileText('');
+    setFileName('');
+    setPasted('');
+    if (!id) return;
+    void run(async () => {
+      try {
+        const list = await contactListApi.sendable(id);
+        const result = sendableToResult(list);
+        setBasis(list.lawfulBasis as EasyBasis);
+        setSavedIds(list.leadIds);
+        setCountries(result.countries.map((c) => c.country));
+        setChecked(result);
+      } catch (err) {
+        setChosenList('');
+        throw err;
+      }
+    });
   }
 
   async function run(task: () => Promise<void>) {
@@ -189,15 +254,25 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
     listChanged();
     setFileText('');
     setFileName('');
-    if (/\.(xlsx?|numbers|ods)$/i.test(file.name)) {
-      setError('এটা Excel file। Excel-এ খুলে File → Save As → "CSV" বেছে save করুন, তারপর সেই file-টা দিন।');
+    if (/\.(xls|xlsm|xlsb|numbers|ods)$/i.test(file.name)) {
+      setError('এই ধরনের file পড়া যায় না। Excel-এ খুলে File → Save As → "Excel Workbook (.xlsx)" বেছে save করুন, তারপর সেই file-টা দিন।');
       return;
     }
     if (file.size > EASY_LIST_MAX_BYTES) {
       setError('File-টা অনেক বড় (৫ MB-এর বেশি)। ভাগ করে দিন।');
       return;
     }
-    const content = decodeListFile(await file.arrayBuffer());
+    let content: string;
+    try {
+      content = await readListFile(file);
+    } catch {
+      setError('File-টা খোলা যায়নি। Password দেওয়া থাকলে তুলে দিন, অথবা Excel-এ খুলে আবার save করে দিন।');
+      return;
+    }
+    if (!content.trim()) {
+      setError('File-টা খালি। যে file-এ email আছে সেটা দিন।');
+      return;
+    }
     setFileText(content);
     setFileName(file.name);
   }
@@ -236,10 +311,15 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
     run(async () => {
       let ids = savedIds;
       if (!ids) {
-        ids = (await processList(list(), true, showProgress)).leadIds;
+        let listId = savedListId;
+        if (!listId) {
+          listId = await createSavedList(list(), fileName, new Date());
+          setSavedListId(listId);
+        }
+        ids = (await processList(list(), true, showProgress, listId)).leadIds;
         setSavedIds(ids);
       }
-      const email: EasyEmail = { productId: ai.productId || null, demoLibraryItemId: ai.demoId || null, subject, body, reminder: withReminder ? reminder : null, fileId: pdf?.id ?? null, when, perDay };
+      const email: EasyEmail = { productId: ai.productId || null, demoLibraryItemId: ai.demoId || null, subject, body, reminder: withReminder ? reminder : null, fileId: pdf?.id ?? null, senderId: senderId || null, when, perDay };
       const form = buildCampaignForm(email, countries, basis as EasyBasis, new Date());
       setReady(await prepareCampaign(campaignId, form, ids, setCampaignId));
       setConfirmed(false);
@@ -284,11 +364,29 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
 
       {step === 1 && (
         <section className={card}>
+          {(savedLists.length > 0 || chosenList) && (
+            <div>
+              <label htmlFor="easy-saved-list" className={question}>
+                আগের Excel থেকে পাঠাবেন?
+              </label>
+              <select id="easy-saved-list" className={input} value={chosenList} disabled={busy} onChange={(e) => chooseSavedList(e.target.value)}>
+                <option value="">না, নতুন list দেব</option>
+                {savedLists.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({bnNumber(l.rows)} জন)
+                  </option>
+                ))}
+              </select>
+              {chosenList && <p className="text-sm text-slate-400 mt-1">যাদের email ফেরত এসেছে বা যারা আর email চান না, তারা নিজে থেকেই বাদ।</p>}
+            </div>
+          )}
+          {!chosenList && (
+          <>
           <div>
             <p className={question}>কাদের পাঠাবেন? Email-এর list দিন</p>
             <label className="flex flex-col items-center gap-2 p-8 rounded-xl border-2 border-dashed border-slate-600 hover:border-indigo-400 cursor-pointer text-center focus-within:border-indigo-400">
               <FileUp className="w-9 h-9 text-indigo-400" />
-              <span className="text-lg font-semibold text-white">{fileName || 'CSV file বাছতে এখানে চাপুন'}</span>
+              <span className="text-lg font-semibold text-white">{fileName || 'Excel বা CSV file বাছতে এখানে চাপুন'}</span>
               <span className="text-sm text-slate-400">
                 {fileName ? 'অন্য file দিতে আবার চাপুন' : 'শুধু email থাকলেও হবে। নাম আর দেশের column থাকলে আরও ভালো।'}
               </span>
@@ -354,6 +452,8 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
             ))}
             <p className="text-sm text-slate-400">সত্যিটাই দিন, এটা লেখা থাকবে। কেনা বা অজানা list দিয়ে পাঠাবেন না: এতে আপনাদের email বন্ধ হয়ে যেতে পারে।</p>
           </fieldset>
+          </>
+          )}
 
           {checked && <ListSummary result={checked} countries={countries} onCountries={setCountries} />}
           {error && <Problem text={error} />}
@@ -444,6 +544,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
             </label>
             {withReminder && <textarea aria-label="মনে করিয়ে দেওয়ার email" rows={7} className={input} value={reminder} maxLength={10000} onChange={(e) => setReminder(e.target.value)} />}
           </div>
+          <SenderSelect senders={senders} value={senderId} onChange={setSenderId} />
           <fieldset className="space-y-2">
             <legend className={question}>কখন যাবে?</legend>
             <label className={choice(when === 'OFFICE_HOURS')}>
@@ -470,7 +571,7 @@ export function EasyEmailWizard({ canSend }: { canSend: boolean }) {
                 </option>
               ))}
             </select>
-            <p className="text-sm text-slate-400 mt-1">বেশি বাছলেও app প্রথম সপ্তাহে দিনে ৫০টা, তারপর আস্তে আস্তে বাড়ায়, যাতে email spam-এ না যায়।</p>
+            <p className="text-sm text-slate-400 mt-1">বেশি বাছলেও নতুন mail থেকে app প্রথম সপ্তাহে দিনে ৫০টা, তারপর আস্তে আস্তে বাড়ায়, যাতে email spam-এ না যায়।</p>
           </div>
           {missing.length > 0 && <p className="text-base text-amber-200">এখনো লেখা বাকি: {missing.join(', ')}</p>}
           {pdfMissing && <p className="text-base text-amber-200">লেখায় {'{{pdf_link}}'} আছে, কিন্তু PDF দেওয়া হয়নি। PDF দিন, নয়তো ওটা মুছে দিন।</p>}
@@ -537,6 +638,11 @@ export function ReviewStep(props: {
             {bnNumber(n)} জন পাবেন না: {BLOCK_REASON_BN[reason] ?? reason}
           </p>
         ))}
+        {ready.campaign.sender && (
+          <p className="text-base text-slate-300">
+            যাবে এই mail থেকে: <strong className="text-white">{ready.campaign.sender.email}</strong>
+          </p>
+        )}
         {ready.recipients.length > 0 && (
           <p className="text-sm text-slate-400 break-words">
             যেমন: {ready.recipients.slice(0, 5).map((r) => r.email).join(', ')}
@@ -575,7 +681,7 @@ export function ReviewStep(props: {
           আমি লেখা আর list দেখেছি, সব ঠিক আছে
         </label>
       )}
-      {!props.canSend && <p className="text-base text-amber-200">লেখাটা save হয়েছে। পাঠানোর জন্য manager-কে Campaigns page থেকে approve করতে বলুন।</p>}
+      {!props.canSend && <p className="text-base text-amber-200">লেখাটা save হয়েছে। পাঠানোর জন্য manager-কে Analysis page থেকে approve করতে বলুন।</p>}
       {props.error && <Problem text={props.error} />}
       <div className="flex justify-between gap-3">
         <button type="button" className={secondary} disabled={busy} onClick={props.onBack}>

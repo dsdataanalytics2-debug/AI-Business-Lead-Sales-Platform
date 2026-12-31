@@ -56,7 +56,7 @@ const EMAIL_IN_TEXT = /[^\s@,;:<>()[\]"']+@[^\s@,;:<>()[\]"']+\.[^\s@,;:<>()[\]"
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const csvCell = (value: string) => (/[",\r\n;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-const csvText = (rows: readonly (readonly string[])[]) => rows.map((row) => row.map(csvCell).join(',')).join('\n');
+export const csvText = (rows: readonly (readonly string[])[]) => rows.map((row) => row.map(csvCell).join(',')).join('\n');
 
 /** Every email address in a text, once each. */
 export function findEmails(text: string): string[] {

@@ -34,6 +34,8 @@ export interface EmailCampaignForm {
   trackClicks: boolean;
   trackOpens: boolean;
   fileId: string | null;
+  /** Null: the main address of the app. */
+  senderId: string | null;
   steps: EmailCampaignStepForm[];
 }
 

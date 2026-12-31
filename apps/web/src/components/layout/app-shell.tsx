@@ -8,7 +8,8 @@ import {
   LayoutDashboard,
   Users,
   Search,
-  Megaphone,
+  BarChart3,
+  FileSpreadsheet,
   Globe,
   UserCheck,
   Settings,
@@ -65,7 +66,8 @@ export const navSections: NavSection[] = [
   {
     title: 'Outreach',
     items: [
-      { label: 'Campaigns', href: '/campaigns', icon: Megaphone, permission: Permissions.CAMPAIGNS_MANAGE },
+      { label: 'Analysis', href: '/campaigns', icon: BarChart3, permission: Permissions.CAMPAIGNS_MANAGE },
+      { label: 'আমার Excel', href: '/lists', icon: FileSpreadsheet, permission: Permissions.CAMPAIGNS_MANAGE },
       { label: 'Demo Library', href: '/demos', icon: Globe, permission: Permissions.DEMOS_GENERATE }
     ]
   },

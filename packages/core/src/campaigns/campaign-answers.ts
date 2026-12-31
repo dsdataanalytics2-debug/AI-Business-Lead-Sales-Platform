@@ -12,6 +12,7 @@ import defaultPrisma, { type PrismaClient } from '@leadmate/db';
 import type { OutreachDeliveryProvider } from '../outreach/interfaces.js';
 import { OutreachDeliveryProviderError, OutreachProviderErrorCode } from '../outreach/errors.js';
 import { CAMPAIGN_SEND_RETRY } from './campaign-pacing.js';
+import { isSenderUsable } from './email-sender.js';
 import { findSuppressedCampaignLeadIds, suppressEmailAddress } from './campaign-data.js';
 
 const MAX_PER_TICK = 10;
@@ -81,7 +82,14 @@ export class CampaignAnswerSender {
     if (claimed.count === 0) return 'NOOP';
     const answer = await this.prisma.emailCampaignAnswer.findUnique({
       where: { id: answerId },
-      include: { reply: { include: { recipient: { select: { leadId: true } } } } }
+      include: {
+        reply: {
+          include: {
+            recipient: { select: { leadId: true } },
+            campaign: { select: { sender: { select: { email: true, displayName: true, isActive: true, verifiedAt: true } } } }
+          }
+        }
+      }
     });
     if (!answer) return 'NOOP';
     const { reply } = answer;
@@ -97,6 +105,12 @@ export class CampaignAnswerSender {
       return this.fail(answer.id, 'SUPPRESSED', 'Not sent: this contact is on the suppression list');
     }
 
+    // The customer gets the answer from the address they wrote to.
+    const { sender } = reply.campaign;
+    if (sender && !isSenderUsable(sender)) {
+      return this.fail(answer.id, 'SENDER_NOT_USABLE', `Not sent: the address ${sender.email} is switched off. Switch it on, then approve again.`);
+    }
+
     const threadId = reply.mailMessageId.endsWith('@no-message-id.local>') ? null : reply.mailMessageId;
     try {
       const result = await this.provider.send({
@@ -108,6 +122,7 @@ export class CampaignAnswerSender {
         providerIdempotencyToken: `${answer.id}-${answer.approvedAt?.getTime() ?? 0}`,
         subject: answer.subject,
         body: answer.body,
+        ...(sender ? { from: { email: sender.email, name: sender.displayName } } : {}),
         ...(threadId ? { inReplyTo: threadId, references: [...reply.referenceIds, threadId] } : {})
       });
       const sentAt = this.clock();

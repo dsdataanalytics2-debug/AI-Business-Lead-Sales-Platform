@@ -20,6 +20,7 @@ import {
   pauseEmailCampaign,
   suppressEmailAddress
 } from './campaign-data.js';
+import { SENDER_NOT_USABLE_REASON, isSenderUsable } from './email-sender.js';
 import { checkCampaignHealth } from './campaign-events.js';
 import { addDays, CAMPAIGN_SEND_RETRY } from './campaign-pacing.js';
 import { rewriteCampaignLinks } from './campaign-links.js';
@@ -114,7 +115,8 @@ export class CampaignMessageSender {
             steps: { orderBy: { stepNumber: 'asc' } },
             organization: { select: { name: true } },
             demoLibraryItem: { select: { title: true, demoUrl: true, status: true } },
-            file: { select: { fileName: true } }
+            file: { select: { fileName: true } },
+            sender: { select: { email: true, displayName: true, isActive: true, verifiedAt: true } }
           }
         },
         recipient: {
@@ -142,6 +144,12 @@ export class CampaignMessageSender {
     if (recipient.status !== 'ACTIVE') {
       await this.skip(message.id, recipient.id, org, 'CONTACT_STOPPED', `Contact is ${recipient.status.toLowerCase()}`, now, false);
       return { messageId, outcome: 'SKIPPED', reason: 'CONTACT_STOPPED' };
+    }
+
+    const { sender } = campaign;
+    if (sender && !isSenderUsable(sender)) {
+      await this.pauseAndKeepDue(message, campaign.id, SENDER_NOT_USABLE_REASON, now);
+      return { messageId, outcome: 'PAUSED', reason: 'SENDER_NOT_USABLE' };
     }
 
     // Send-time checks (rule 2.1.7).
@@ -224,6 +232,7 @@ export class CampaignMessageSender {
         providerIdempotencyToken: message.id,
         subject: rendered.subject,
         body: sendBody,
+        ...(sender ? { from: { email: sender.email, name: sender.displayName } } : {}),
         ...(openPixelUrl ? { openPixelUrl } : {}),
         ...(thread.length > 0 ? { inReplyTo: thread[thread.length - 1], references: thread } : {})
       });

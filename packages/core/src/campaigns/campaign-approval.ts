@@ -21,6 +21,8 @@ export interface CampaignApprovalSnapshot {
   trackClicks?: boolean;
   trackOpens?: boolean;
   fileId?: string | null;
+  /** Chosen sending address; null or missing is the main address of the app. */
+  sender?: { id: string; email: string } | null;
 }
 
 export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot): string {
@@ -48,7 +50,8 @@ export function computeCampaignApprovalHash(snapshot: CampaignApprovalSnapshot):
     ...(snapshot.trackClicks !== undefined ? { trackClicks: snapshot.trackClicks } : {}),
     // Only when used, so campaigns approved before these existed keep their hash.
     ...(snapshot.trackOpens ? { trackOpens: true } : {}),
-    ...(snapshot.fileId ? { fileId: snapshot.fileId } : {})
+    ...(snapshot.fileId ? { fileId: snapshot.fileId } : {}),
+    ...(snapshot.sender ? { sender: [snapshot.sender.id, snapshot.sender.email.toLowerCase()] } : {})
   };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }

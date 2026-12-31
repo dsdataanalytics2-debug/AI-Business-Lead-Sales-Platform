@@ -158,6 +158,18 @@ CAMPAIGN_SENDING_ENABLED=true              # last: only after every step above w
 approved and started are sent, Monday to Friday in the campaign's hours by default, under the warm-up
 limits (50 a day in week 1, then 100, 200, 400, 800, 1200 and 2000) and never above `SMTP_DAILY_LIMIT`.
 
+## 11. More sending addresses
+
+Campaigns can be sent from more addresses than `SMTP_FROM_EMAIL`. No extra password is needed: they all use
+the same SES account, and replies keep going to the mailbox in `SMTP_REPLY_TO`.
+
+1. An address on a domain that is already verified needs nothing in SES. For another domain, do steps 3 to 5
+   for it first, in the same region.
+2. In the app, an admin opens Settings → "আমাদের Email", adds the address and sends the test email. The address
+   can be chosen for a campaign only after the test was accepted, so `CAMPAIGN_SENDING_ENABLED` must be `true`.
+3. `SMTP_DAILY_LIMIT` is the total of all addresses together. Each address also has its own daily limit, and the
+   warm-up counts per address and per domain, so adding addresses does not make a new domain send faster.
+
 ## Checklist
 
 - [ ] AWS account with MFA and a cost budget alert

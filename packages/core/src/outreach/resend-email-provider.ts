@@ -116,9 +116,9 @@ export class ResendEmailDeliveryProvider implements OutreachDeliveryProvider {
     const emailInput = input as EmailOutreachProviderSendInput;
     const url = `${this.config.baseUrl}/emails`;
 
-    const formattedFrom = this.config.fromName && this.config.fromName.trim().length > 0
-      ? `${this.config.fromName.trim()} <${this.config.fromEmail.trim()}>`
-      : this.config.fromEmail.trim();
+    const fromEmail = (emailInput.from?.email ?? this.config.fromEmail).trim();
+    const fromName = (emailInput.from?.name?.trim() || this.config.fromName?.trim() || '').replace(/[\r\n"<>\\]+/g, ' ').trim();
+    const formattedFrom = fromName ? `${fromName} <${fromEmail}>` : fromEmail;
 
     const thread = threadHeaders(emailInput);
     const requestPayload = {
@@ -128,6 +128,7 @@ export class ResendEmailDeliveryProvider implements OutreachDeliveryProvider {
         ? emailInput.subject
         : 'No Subject',
       text: emailInput.body,
+      ...(emailInput.from ? { reply_to: this.config.fromEmail.trim() } : {}),
       ...(thread.inReplyTo ? { headers: { 'In-Reply-To': thread.inReplyTo, References: thread.references } } : {})
     };
 

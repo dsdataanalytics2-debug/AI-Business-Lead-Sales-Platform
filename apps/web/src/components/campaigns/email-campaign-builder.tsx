@@ -26,7 +26,8 @@ import {
   type EmailCampaignReviewDto,
   type DemoLibraryItemDto,
   type ProductDto,
-  type LeadSummary
+  type LeadSummary,
+  type EmailSenderListDto
 } from '@leadmate/shared';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient } from '@/lib/api-client';
@@ -44,6 +45,7 @@ import {
   type EmailCampaignStepForm,
   type RecipientFilter
 } from '@/lib/email-campaign-api';
+import { emailSenderApi } from '@/lib/saved-list-api';
 import { PdfPicker } from './pdf-picker';
 import { CampaignSendingPanel } from './campaign-sending-panel';
 import { CampaignReportPanel, CampaignTimeline } from './campaign-report-panel';
@@ -78,6 +80,7 @@ export function formFromCampaign(c: EmailCampaignDto): EmailCampaignForm {
     trackClicks: c.trackClicks,
     trackOpens: c.trackOpens,
     fileId: c.file?.id ?? null,
+    senderId: c.sender?.id ?? null,
     steps: c.steps.map((s) => ({ delayDays: s.delayDays, subjectTemplate: s.subjectTemplate, bodyTemplate: s.bodyTemplate }))
   };
 }
@@ -96,6 +99,7 @@ export const EMPTY_CAMPAIGN_FORM: EmailCampaignForm = {
   trackClicks: true,
   trackOpens: true,
   fileId: null,
+  senderId: null,
   steps: DEFAULT_CAMPAIGN_STEPS
 };
 
@@ -307,6 +311,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   const [countryText, setCountryText] = useState('');
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [demos, setDemos] = useState<DemoLibraryItemDto[]>([]);
+  const [senders, setSenders] = useState<EmailSenderListDto | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(campaignId));
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
@@ -344,6 +349,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
   useEffect(() => {
     apiClient.listProducts({ limit: 100 }).then((r) => setProducts(r.products)).catch(() => setProducts([]));
     demoLibraryApi.list({ status: 'ACTIVE' }).then(setDemos).catch(() => setDemos([]));
+    emailSenderApi.list().then(setSenders).catch(() => setSenders(null));
   }, []);
 
   useEffect(() => {
@@ -452,7 +458,7 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/campaigns" className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1">
-            <ArrowLeft className="w-3.5 h-3.5" /> Campaigns
+            <ArrowLeft className="w-3.5 h-3.5" /> Analysis
           </Link>
           <h1 className="text-xl font-bold text-white mt-1">{campaign ? campaign.name : 'New email campaign'}</h1>
           {campaign && (
@@ -542,6 +548,27 @@ export function EmailCampaignBuilder({ campaignId }: { campaignId: string | null
                   {d.title} ({d.language})
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs text-slate-300">
+            <span>Send from this address</span>
+            <select
+              value={form.senderId ?? ''}
+              disabled={!editable}
+              onChange={(e) => setForm({ ...form, senderId: e.target.value || null })}
+              className={inputClass}
+            >
+              <option value="">{senders?.mainEmail ? `${senders.mainEmail} (main address)` : 'Main address'}</option>
+              {campaign?.sender && !senders?.senders.some((s) => s.usable && s.id === campaign.sender?.id) && (
+                <option value={campaign.sender.id}>{campaign.sender.email}</option>
+              )}
+              {senders?.senders
+                .filter((s) => s.usable)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.email}
+                  </option>
+                ))}
             </select>
           </label>
           <label className="space-y-1 text-xs text-slate-300">
